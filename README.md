@@ -1,2 +1,5 @@
-# MSME-ERP
-An ERP-based mobile application for MSMEs that digitizes inventory, billing, dealer, supplier, and ledger management
+# MSME Resource & Ledger Optimization System
+
+A Flutter + Node.js application for managing inventory, sales, purchases, customers, suppliers, and ledger operations for MSMEs.
+
+Status: Planning Phase
