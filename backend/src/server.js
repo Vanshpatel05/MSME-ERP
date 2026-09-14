@@ -3,6 +3,10 @@ require("dotenv").config();
 const express = require("express");
 const connectDB = require("./config/db");
 
+const { authenticateToken } = require("./middleware/auth.middleware");
+
+const authRoutes = require("./routes/auth.routes");
+
 const branchRoutes = require("./routes/branch.routes");
 const customerRoutes = require("./routes/customer.routes");
 const customerLedgerRoutes = require("./routes/customerLedger.routes");
@@ -21,6 +25,7 @@ const purchaseRoutes = require("./routes/purchase.routes");
 const purchaseItemRoutes = require("./routes/purchaseItem.routes");
 const saleRoutes = require("./routes/sale.routes");
 const saleItemRoutes = require("./routes/saleItem.routes");
+const salesReturnRoutes = require("./routes/salesReturn.routes");
 const stockReceiptRoutes = require("./routes/stockReceipt.routes");
 const stockReceiptItemRoutes = require("./routes/stockReceiptItem.routes");
 const stockTransferRoutes = require("./routes/stockTransfer.routes");
@@ -40,6 +45,12 @@ app.get("/", (req, res) => {
   res.send("Dipika Cement Depo Backend is running!");
 });
 
+// Public authentication route
+app.use("/api/auth", authRoutes);
+
+// Everything below this point requires a valid JWT
+app.use(authenticateToken);
+
 app.use("/api/branches", branchRoutes);
 app.use("/api/customers", customerRoutes);
 app.use("/api/customer-ledger", customerLedgerRoutes);
@@ -58,6 +69,7 @@ app.use("/api/purchases", purchaseRoutes);
 app.use("/api/purchase-items", purchaseItemRoutes);
 app.use("/api/sales", saleRoutes);
 app.use("/api/sale-items", saleItemRoutes);
+app.use("/api/sales-returns", salesReturnRoutes);
 app.use("/api/stock-receipts", stockReceiptRoutes);
 app.use("/api/stock-receipt-items", stockReceiptItemRoutes);
 app.use("/api/stock-transfers", stockTransferRoutes);

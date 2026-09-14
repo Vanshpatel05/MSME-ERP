@@ -1,8 +1,18 @@
-const Customer = require("../models/customer.model");
+const {
+  getAllCustomers,
+  getCustomerById: getCustomerByIdService,
+  createCustomer: createCustomerService,
+  updateCustomer: updateCustomerService,
+  deleteCustomer: deleteCustomerService,
+} = require("../services/customer.service");
+
+// --------------------------------------------------
+// Get All Customers
+// --------------------------------------------------
 
 const getCustomers = async (req, res) => {
   try {
-    const customers = await Customer.find();
+    const customers = await getAllCustomers();
 
     res.status(200).json(customers);
   } catch (error) {
@@ -13,18 +23,33 @@ const getCustomers = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// Get Customer By ID
+// --------------------------------------------------
+
 const getCustomerById = async (req, res) => {
   try {
-    const customer = await Customer.findById(req.params.id);
-
-    if (!customer) {
-      return res.status(404).json({
-        message: "Customer not found",
-      });
-    }
+    const customer =
+      await getCustomerByIdService(req.params.id);
 
     res.status(200).json(customer);
   } catch (error) {
+    if (
+      error.message === "Invalid customer ID"
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
+    if (
+      error.message === "Customer not found"
+    ) {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to fetch customer",
       error: error.message,
@@ -32,12 +57,30 @@ const getCustomerById = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// Create Customer
+// --------------------------------------------------
+
 const createCustomer = async (req, res) => {
   try {
-    const customer = await Customer.create(req.body);
+    const customer =
+      await createCustomerService(req.body);
 
     res.status(201).json(customer);
   } catch (error) {
+    if (
+      error.name === "ValidationError" ||
+      error.code === 11000 ||
+      error.message.includes("required")
+    ) {
+      return res.status(400).json({
+        message:
+          error.code === 11000
+            ? "Customer with the same unique value already exists"
+            : error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to create customer",
       error: error.message,
@@ -45,22 +88,50 @@ const createCustomer = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// Update Customer
+// --------------------------------------------------
+
 const updateCustomer = async (req, res) => {
   try {
-    const customer = await Customer.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true }
-    );
-
-    if (!customer) {
-      return res.status(404).json({
-        message: "Customer not found",
-      });
-    }
+    const customer =
+      await updateCustomerService(
+        req.params.id,
+        req.body
+      );
 
     res.status(200).json(customer);
   } catch (error) {
+    if (
+      error.message === "Invalid customer ID"
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
+    if (
+      error.message === "Customer not found"
+    ) {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
+    if (
+      error.name === "ValidationError" ||
+      error.code === 11000 ||
+      error.message.includes("required") ||
+      error.message.includes("empty")
+    ) {
+      return res.status(400).json({
+        message:
+          error.code === 11000
+            ? "Customer with the same unique value already exists"
+            : error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to update customer",
       error: error.message,
@@ -68,20 +139,45 @@ const updateCustomer = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// Delete Customer
+// --------------------------------------------------
+
 const deleteCustomer = async (req, res) => {
   try {
-    const customer = await Customer.findByIdAndDelete(req.params.id);
+    const result =
+      await deleteCustomerService(
+        req.params.id
+      );
 
-    if (!customer) {
-      return res.status(404).json({
-        message: "Customer not found",
+    res.status(200).json(result);
+  } catch (error) {
+    if (
+      error.message === "Invalid customer ID"
+    ) {
+      return res.status(400).json({
+        message: error.message,
       });
     }
 
-    res.status(200).json({
-      message: "Customer deleted successfully",
-    });
-  } catch (error) {
+    if (
+      error.message === "Customer not found"
+    ) {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
+    if (
+      error.message.includes(
+        "cannot be deleted"
+      )
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to delete customer",
       error: error.message,

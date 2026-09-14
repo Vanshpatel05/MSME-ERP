@@ -4,7 +4,6 @@ const paymentSchema = new mongoose.Schema(
   {
     customerId: {
       type: mongoose.Schema.Types.ObjectId,
-      required: true,
       ref: "Customer",
     },
 

@@ -1,8 +1,17 @@
-const Product = require("../models/product.model");
+const mongoose = require("mongoose");
 
+const {
+  getAllProducts,
+  getProductById: getProductByIdService,
+  createProduct: createProductService,
+  updateProduct: updateProductService,
+  deleteProduct: deleteProductService,
+} = require("../services/product.service");
+
+// Get all products
 const getProducts = async (req, res) => {
   try {
-    const products = await Product.find();
+    const products = await getAllProducts();
 
     res.status(200).json(products);
   } catch (error) {
@@ -13,18 +22,31 @@ const getProducts = async (req, res) => {
   }
 };
 
+// Get one product
 const getProductById = async (req, res) => {
   try {
-    const product = await Product.findById(req.params.id);
-
-    if (!product) {
-      return res.status(404).json({
-        message: "Product not found",
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid product ID",
       });
     }
 
+    const product = await getProductByIdService(req.params.id);
+
     res.status(200).json(product);
   } catch (error) {
+    if (error.message === "Invalid product ID") {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
+    if (error.message === "Product not found") {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to fetch product",
       error: error.message,
@@ -32,12 +54,30 @@ const getProductById = async (req, res) => {
   }
 };
 
+// Create product
 const createProduct = async (req, res) => {
   try {
-    const product = await Product.create(req.body);
+    const product = await createProductService(req.body);
 
     res.status(201).json(product);
   } catch (error) {
+    const clientErrors = [
+      "Product code is required",
+      "Product name is required",
+      "Product unit is required",
+      "Selling price is required",
+      "Product code already exists",
+    ];
+
+    if (
+      clientErrors.includes(error.message) ||
+      error.code === 11000
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to create product",
       error: error.message,
@@ -45,44 +85,86 @@ const createProduct = async (req, res) => {
   }
 };
 
-const deleteProduct = async (req, res) => {
+// Update product
+const updateProduct = async (req, res) => {
   try {
-    const product = await Product.findByIdAndDelete(req.params.id);
-
-    if (!product) {
-      return res.status(404).json({
-        message: "Product not found",
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid product ID",
       });
     }
 
-    res.status(200).json({
-      message: "Product deleted successfully",
-    });
+    const product = await updateProductService(
+      req.params.id,
+      req.body
+    );
+
+    res.status(200).json(product);
   } catch (error) {
+    const clientErrors = [
+      "Invalid product ID",
+      "Product not found",
+      "Product code cannot be empty",
+      "Product name cannot be empty",
+      "Product unit cannot be empty",
+      "Product code already exists",
+    ];
+
+    if (
+      clientErrors.includes(error.message) ||
+      error.code === 11000
+    ) {
+      const statusCode =
+        error.message === "Product not found" ? 404 : 400;
+
+      return res.status(statusCode).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
-      message: "Failed to delete product",
+      message: "Failed to update product",
       error: error.message,
     });
   }
 };
-const updateProduct = async (req, res) => {
-  try {
-    const product = await Product.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      { new: true, runValidators: true }
-    );
 
-    if (!product) {
-      return res.status(404).json({
-        message: "Product not found",
+// Delete product
+const deleteProduct = async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid product ID",
       });
     }
 
-    res.status(200).json(product);
+    const result = await deleteProductService(req.params.id);
+
+    res.status(200).json(result);
   } catch (error) {
+    if (error.message === "Invalid product ID") {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
+    if (error.message === "Product not found") {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
+    if (
+      error.message ===
+      "Product cannot be deleted because transaction or stock history exists. Deactivate the product instead."
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
-      message: "Failed to update product",
+      message: "Failed to delete product",
       error: error.message,
     });
   }
@@ -92,7 +174,6 @@ module.exports = {
   getProducts,
   getProductById,
   createProduct,
-  deleteProduct,
   updateProduct,
+  deleteProduct,
 };
-

@@ -1,9 +1,26 @@
+const mongoose = require("mongoose");
+
 const Inventory = require("../models/inventory.model");
 
-// Get all inventory
+// --------------------------------------------------
+// Helpers
+// --------------------------------------------------
+
+const isValidObjectId = (value) => {
+  return mongoose.Types.ObjectId.isValid(value);
+};
+
+// --------------------------------------------------
+// Get All Inventory
+// --------------------------------------------------
+
 const getInventory = async (req, res) => {
   try {
-    const inventory = await Inventory.find();
+    const inventory = await Inventory.find()
+      .sort({
+        branchId: 1,
+        productId: 1,
+      });
 
     res.status(200).json(inventory);
   } catch (error) {
@@ -14,10 +31,22 @@ const getInventory = async (req, res) => {
   }
 };
 
-// Get one inventory record
+// --------------------------------------------------
+// Get Inventory By ID
+// --------------------------------------------------
+
 const getInventoryById = async (req, res) => {
   try {
-    const inventory = await Inventory.findById(req.params.id);
+    const inventoryId = req.params.id;
+
+    if (!isValidObjectId(inventoryId)) {
+      return res.status(400).json({
+        message: "Invalid inventory ID",
+      });
+    }
+
+    const inventory =
+      await Inventory.findById(inventoryId);
 
     if (!inventory) {
       return res.status(404).json({
@@ -34,12 +63,26 @@ const getInventoryById = async (req, res) => {
   }
 };
 
-// Get inventory for a branch
+// --------------------------------------------------
+// Get Inventory By Branch
+// --------------------------------------------------
+
 const getInventoryByBranch = async (req, res) => {
   try {
-    const inventory = await Inventory.find({
-      branchId: req.params.branchId,
-    });
+    const branchId = req.params.branchId;
+
+    if (!isValidObjectId(branchId)) {
+      return res.status(400).json({
+        message: "Invalid branch ID",
+      });
+    }
+
+    const inventory =
+      await Inventory.find({
+        branchId,
+      }).sort({
+        productId: 1,
+      });
 
     res.status(200).json(inventory);
   } catch (error) {
@@ -50,12 +93,26 @@ const getInventoryByBranch = async (req, res) => {
   }
 };
 
-// Get inventory for a product
+// --------------------------------------------------
+// Get Inventory By Product
+// --------------------------------------------------
+
 const getInventoryByProduct = async (req, res) => {
   try {
-    const inventory = await Inventory.find({
-      productId: req.params.productId,
-    });
+    const productId = req.params.productId;
+
+    if (!isValidObjectId(productId)) {
+      return res.status(400).json({
+        message: "Invalid product ID",
+      });
+    }
+
+    const inventory =
+      await Inventory.find({
+        productId,
+      }).sort({
+        branchId: 1,
+      });
 
     res.status(200).json(inventory);
   } catch (error) {
@@ -66,91 +123,55 @@ const getInventoryByProduct = async (req, res) => {
   }
 };
 
-// Get inventory for a specific product at a specific branch
-const getInventoryByBranchAndProduct = async (req, res) => {
-  try {
-    const inventory = await Inventory.findOne({
-      branchId: req.params.branchId,
-      productId: req.params.productId,
-    });
+// --------------------------------------------------
+// Get Inventory By Branch And Product
+// --------------------------------------------------
 
-    if (!inventory) {
-      return res.status(404).json({
-        message: "Inventory record not found",
-      });
-    }
+const getInventoryByBranchAndProduct =
+  async (req, res) => {
+    try {
+      const {
+        branchId,
+        productId,
+      } = req.params;
 
-    res.status(200).json(inventory);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch inventory record",
-      error: error.message,
-    });
-  }
-};
-
-// Create inventory record
-const createInventory = async (req, res) => {
-  try {
-    const inventory = await Inventory.create(req.body);
-
-    res.status(201).json(inventory);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to create inventory record",
-      error: error.message,
-    });
-  }
-};
-
-// Update inventory record
-const updateInventory = async (req, res) => {
-  try {
-    const inventory = await Inventory.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      {
-        new: true,
-        runValidators: true,
+      if (!isValidObjectId(branchId)) {
+        return res.status(400).json({
+          message: "Invalid branch ID",
+        });
       }
-    );
 
-    if (!inventory) {
-      return res.status(404).json({
-        message: "Inventory record not found",
+      if (!isValidObjectId(productId)) {
+        return res.status(400).json({
+          message: "Invalid product ID",
+        });
+      }
+
+      const inventory =
+        await Inventory.findOne({
+          branchId,
+          productId,
+        });
+
+      if (!inventory) {
+        return res.status(404).json({
+          message: "Inventory record not found",
+        });
+      }
+
+      res.status(200).json(inventory);
+    } catch (error) {
+      res.status(500).json({
+        message:
+          "Failed to fetch inventory record",
+        error: error.message,
       });
     }
+  };
 
-    res.status(200).json(inventory);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to update inventory record",
-      error: error.message,
-    });
-  }
-};
-
-// Delete inventory record
-const deleteInventory = async (req, res) => {
-  try {
-    const inventory = await Inventory.findByIdAndDelete(req.params.id);
-
-    if (!inventory) {
-      return res.status(404).json({
-        message: "Inventory record not found",
-      });
-    }
-
-    res.status(200).json({
-      message: "Inventory record deleted successfully",
-    });
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to delete inventory record",
-      error: error.message,
-    });
-  }
-};
+// --------------------------------------------------
+// Exports
+// --------------------------------------------------
 
 module.exports = {
   getInventory,
@@ -158,7 +179,4 @@ module.exports = {
   getInventoryByBranch,
   getInventoryByProduct,
   getInventoryByBranchAndProduct,
-  createInventory,
-  updateInventory,
-  deleteInventory,
 };

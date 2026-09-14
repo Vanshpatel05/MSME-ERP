@@ -1,68 +1,117 @@
+const mongoose = require("mongoose");
+
 const CustomerLedger = require("../models/customerLedger.model");
 
 const {
-  createLedgerEntry,
-  getCustomerLedger,
+  getCustomerLedger: getCustomerLedgerService,
 } = require("../services/customerLedger.service");
+
+// --------------------------------------------------
+// Get All Customer Ledger Entries
+// --------------------------------------------------
 
 const getCustomerLedgers = async (req, res) => {
   try {
-    const ledgers = await CustomerLedger.find();
+    const ledgers =
+      await CustomerLedger.find().sort({
+        transactionDate: -1,
+        createdAt: -1,
+      });
 
     res.status(200).json(ledgers);
   } catch (error) {
     res.status(500).json({
-      message: "Failed to fetch customer ledgers",
+      message:
+        "Failed to fetch customer ledgers",
       error: error.message,
     });
   }
 };
 
-const getCustomerLedgerById = async (req, res) => {
+// --------------------------------------------------
+// Get Customer Ledger Entry By ID
+// --------------------------------------------------
+
+const getCustomerLedgerById = async (
+  req,
+  res
+) => {
   try {
-    const ledger = await CustomerLedger.findById(req.params.id);
+    const ledgerId = req.params.id;
+
+    if (
+      !mongoose.Types.ObjectId.isValid(
+        ledgerId
+      )
+    ) {
+      return res.status(400).json({
+        message: "Invalid ledger entry ID",
+      });
+    }
+
+    const ledger =
+      await CustomerLedger.findById(
+        ledgerId
+      );
 
     if (!ledger) {
       return res.status(404).json({
-        message: "Ledger entry not found",
+        message:
+          "Ledger entry not found",
       });
     }
 
     res.status(200).json(ledger);
   } catch (error) {
     res.status(500).json({
-      message: "Failed to fetch ledger entry",
+      message:
+        "Failed to fetch ledger entry",
       error: error.message,
     });
   }
 };
 
-const getCustomerLedgerController = async (req, res) => {
+// --------------------------------------------------
+// Get Customer Ledger
+// --------------------------------------------------
+
+const getCustomerLedger = async (
+  req,
+  res
+) => {
   try {
-    const ledger = await getCustomerLedger(
-      req.params.customerId
-    );
+    const customerId =
+      req.params.customerId;
+
+    if (
+      !mongoose.Types.ObjectId.isValid(
+        customerId
+      )
+    ) {
+      return res.status(400).json({
+        message: "Invalid customer ID",
+      });
+    }
+
+    const ledger =
+      await getCustomerLedgerService(
+        customerId
+      );
 
     res.status(200).json(ledger);
   } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch customer ledger",
-      error: error.message,
-    });
-  }
-};
+    if (
+      error.message ===
+      "Customer not found"
+    ) {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
 
-const createLedgerEntryController = async (req, res) => {
-  try {
-    const ledgerEntry = await createLedgerEntry(req.body);
-
-    res.status(201).json({
-      message: "Ledger entry created successfully",
-      ledgerEntry,
-    });
-  } catch (error) {
     res.status(500).json({
-      message: "Failed to create ledger entry",
+      message:
+        "Failed to fetch customer ledger",
       error: error.message,
     });
   }
@@ -71,6 +120,5 @@ const createLedgerEntryController = async (req, res) => {
 module.exports = {
   getCustomerLedgers,
   getCustomerLedgerById,
-  getCustomerLedger: getCustomerLedgerController,
-  createLedgerEntryController,
+  getCustomerLedger,
 };

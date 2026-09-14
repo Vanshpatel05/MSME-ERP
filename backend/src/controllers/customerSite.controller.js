@@ -1,9 +1,18 @@
-const CustomerSite = require("../models/customerSite.model");
+const mongoose = require("mongoose");
+
+const {
+  getAllCustomerSites,
+  getCustomerSiteById: getCustomerSiteByIdService,
+  getCustomerSitesByCustomer: getCustomerSitesByCustomerService,
+  createCustomerSite: createCustomerSiteService,
+  updateCustomerSite: updateCustomerSiteService,
+  deleteCustomerSite: deleteCustomerSiteService,
+} = require("../services/customerSite.service");
 
 // Get all customer sites
 const getCustomerSites = async (req, res) => {
   try {
-    const customerSites = await CustomerSite.find();
+    const customerSites = await getAllCustomerSites();
 
     res.status(200).json(customerSites);
   } catch (error) {
@@ -17,16 +26,28 @@ const getCustomerSites = async (req, res) => {
 // Get one customer site
 const getCustomerSiteById = async (req, res) => {
   try {
-    const customerSite = await CustomerSite.findById(req.params.id);
-
-    if (!customerSite) {
-      return res.status(404).json({
-        message: "Customer site not found",
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid customer site ID",
       });
     }
 
+    const customerSite = await getCustomerSiteByIdService(req.params.id);
+
     res.status(200).json(customerSite);
   } catch (error) {
+    if (error.message === "Customer site not found") {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
+    if (error.message === "Invalid customer site ID") {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to fetch customer site",
       error: error.message,
@@ -37,12 +58,26 @@ const getCustomerSiteById = async (req, res) => {
 // Get sites belonging to one customer
 const getCustomerSitesByCustomer = async (req, res) => {
   try {
-    const customerSites = await CustomerSite.find({
-      customerId: req.params.customerId,
-    });
+    if (!mongoose.Types.ObjectId.isValid(req.params.customerId)) {
+      return res.status(400).json({
+        message: "Invalid customer ID",
+      });
+    }
+
+    const customerSites =
+      await getCustomerSitesByCustomerService(req.params.customerId);
 
     res.status(200).json(customerSites);
   } catch (error) {
+    if (
+      error.message === "Invalid customer ID" ||
+      error.message === "Customer not found"
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to fetch customer sites",
       error: error.message,
@@ -53,10 +88,25 @@ const getCustomerSitesByCustomer = async (req, res) => {
 // Create customer site
 const createCustomerSite = async (req, res) => {
   try {
-    const customerSite = await CustomerSite.create(req.body);
+    const customerSite = await createCustomerSiteService(req.body);
 
     res.status(201).json(customerSite);
   } catch (error) {
+    const clientErrors = [
+      "Site code is required",
+      "Valid customer ID is required",
+      "Site name is required",
+      "Site address is required",
+      "Customer not found",
+      "Site code already exists",
+    ];
+
+    if (clientErrors.includes(error.message)) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to create customer site",
       error: error.message,
@@ -67,23 +117,45 @@ const createCustomerSite = async (req, res) => {
 // Update customer site
 const updateCustomerSite = async (req, res) => {
   try {
-    const customerSite = await CustomerSite.findByIdAndUpdate(
-      req.params.id,
-      req.body,
-      {
-        new: true,
-        runValidators: true,
-      }
-    );
-
-    if (!customerSite) {
-      return res.status(404).json({
-        message: "Customer site not found",
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid customer site ID",
       });
     }
 
+    const customerSite = await updateCustomerSiteService(
+      req.params.id,
+      req.body
+    );
+
     res.status(200).json(customerSite);
   } catch (error) {
+    const notFoundErrors = [
+      "Customer site not found",
+    ];
+
+    const clientErrors = [
+      "Invalid customer site ID",
+      "Site code cannot be empty",
+      "Site code already exists",
+      "Invalid customer ID",
+      "Customer not found",
+      "Site name cannot be empty",
+      "Site address cannot be empty",
+    ];
+
+    if (notFoundErrors.includes(error.message)) {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
+    if (clientErrors.includes(error.message)) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to update customer site",
       error: error.message,
@@ -94,18 +166,37 @@ const updateCustomerSite = async (req, res) => {
 // Delete customer site
 const deleteCustomerSite = async (req, res) => {
   try {
-    const customerSite = await CustomerSite.findByIdAndDelete(req.params.id);
-
-    if (!customerSite) {
-      return res.status(404).json({
-        message: "Customer site not found",
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid customer site ID",
       });
     }
 
-    res.status(200).json({
-      message: "Customer site deleted successfully",
-    });
+    const result = await deleteCustomerSiteService(req.params.id);
+
+    res.status(200).json(result);
   } catch (error) {
+    if (error.message === "Invalid customer site ID") {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
+    if (error.message === "Customer site not found") {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
+    if (
+      error.message ===
+      "Customer site cannot be deleted because it is already used in business records. Deactivate it instead."
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to delete customer site",
       error: error.message,

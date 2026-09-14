@@ -1,8 +1,18 @@
-const DailyBook = require("../models/dailyBook.model");
+const mongoose = require("mongoose");
+
+const {
+  getDailyBooks: getDailyBooksService,
+  getDailyBookById: getDailyBookByIdService,
+  getDailyBooksByBranch: getDailyBooksByBranchService,
+} = require("../services/dailyBook.service");
+
+// --------------------------------------------------
+// GET ALL DAILY BOOKS
+// --------------------------------------------------
 
 const getDailyBooks = async (req, res) => {
   try {
-    const dailyBooks = await DailyBook.find();
+    const dailyBooks = await getDailyBooksService();
 
     res.status(200).json(dailyBooks);
   } catch (error) {
@@ -13,18 +23,35 @@ const getDailyBooks = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// GET DAILY BOOK BY ID
+// --------------------------------------------------
+
 const getDailyBookById = async (req, res) => {
   try {
-    const dailyBook = await DailyBook.findById(req.params.id);
-
-    if (!dailyBook) {
-      return res.status(404).json({
-        message: "Daily book not found",
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid daily book ID",
       });
     }
 
+    const dailyBook =
+      await getDailyBookByIdService(req.params.id);
+
     res.status(200).json(dailyBook);
   } catch (error) {
+    if (error.message === "Daily book not found") {
+      return res.status(404).json({
+        message: error.message,
+      });
+    }
+
+    if (error.message === "Invalid daily book ID") {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to fetch daily book",
       error: error.message,
@@ -32,16 +59,34 @@ const getDailyBookById = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// GET DAILY BOOKS BY BRANCH
+// --------------------------------------------------
+
 const getDailyBooksByBranch = async (req, res) => {
   try {
-    const dailyBooks = await DailyBook.find({
-      branchId: req.params.branchId,
-    }).sort({
-      bookDate: -1,
-    });
+    if (!mongoose.Types.ObjectId.isValid(req.params.branchId)) {
+      return res.status(400).json({
+        message: "Invalid branch ID",
+      });
+    }
+
+    const dailyBooks =
+      await getDailyBooksByBranchService(
+        req.params.branchId
+      );
 
     res.status(200).json(dailyBooks);
   } catch (error) {
+    if (
+      error.message === "Invalid branch ID" ||
+      error.message === "Branch not found"
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
     res.status(500).json({
       message: "Failed to fetch branch daily books",
       error: error.message,

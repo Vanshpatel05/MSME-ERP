@@ -4,13 +4,19 @@ const dailyBookSchema = new mongoose.Schema(
   {
     branchId: {
       type: mongoose.Schema.Types.ObjectId,
-      required: true,
       ref: "Branch",
+      required: true,
     },
 
     bookDate: {
       type: Date,
       required: true,
+    },
+
+    openingBalance: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
     },
 
     cashSales: {
@@ -49,6 +55,36 @@ const dailyBookSchema = new mongoose.Schema(
       default: 0,
     },
 
+    cashRefunded: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    upiRefunded: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    bankRefunded: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    otherRefunded: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    labourWithdrawals: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
     totalSales: {
       type: mongoose.Schema.Types.Decimal128,
       required: true,
@@ -56,6 +92,18 @@ const dailyBookSchema = new mongoose.Schema(
     },
 
     totalCollections: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    totalSalesReturns: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    totalRefunds: {
       type: mongoose.Schema.Types.Decimal128,
       required: true,
       default: 0,
@@ -77,7 +125,6 @@ const dailyBookSchema = new mongoose.Schema(
       type: String,
       required: true,
       default: "open",
-      trim: true,
     },
   },
   {
@@ -91,6 +138,4 @@ dailyBookSchema.index(
   { unique: true }
 );
 
-const DailyBook = mongoose.model("DailyBook", dailyBookSchema);
-
-module.exports = DailyBook;
+module.exports = mongoose.model("DailyBook", dailyBookSchema);

@@ -2,7 +2,7 @@ const mongoose = require("mongoose");
 
 const saleSchema = new mongoose.Schema(
   {
-    saleNumber: {
+    invoiceNumber: {
       type: String,
       required: true,
       unique: true,
@@ -12,6 +12,16 @@ const saleSchema = new mongoose.Schema(
     customerId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Customer",
+    },
+
+    customerName: {
+      type: String,
+      trim: true,
+    },
+
+    customerPhone: {
+      type: String,
+      trim: true,
     },
 
     sellingBranchId: {
@@ -68,12 +78,7 @@ const saleSchema = new mongoose.Schema(
     invoiceRequired: {
       type: Boolean,
       required: true,
-      default: false,
-    },
-
-    invoiceNumber: {
-      type: String,
-      trim: true,
+      default: true,
     },
 
     siteId: {

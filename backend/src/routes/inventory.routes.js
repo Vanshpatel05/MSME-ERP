@@ -6,30 +6,35 @@ const {
   getInventoryByBranch,
   getInventoryByProduct,
   getInventoryByBranchAndProduct,
-  createInventory,
-  updateInventory,
-  deleteInventory,
 } = require("../controllers/inventory.controller");
 
 const router = express.Router();
 
+// Get all inventory
 router.get("/", getInventory);
 
+// Get inventory for a specific branch and product
 router.get(
   "/branch/:branchId/product/:productId",
   getInventoryByBranchAndProduct
 );
 
-router.get("/branch/:branchId", getInventoryByBranch);
+// Get all inventory for a branch
+router.get(
+  "/branch/:branchId",
+  getInventoryByBranch
+);
 
-router.get("/product/:productId", getInventoryByProduct);
+// Get inventory across branches for a product
+router.get(
+  "/product/:productId",
+  getInventoryByProduct
+);
 
-router.get("/:id", getInventoryById);
-
-router.post("/", createInventory);
-
-router.put("/:id", updateInventory);
-
-router.delete("/:id", deleteInventory);
+// Get one inventory record
+router.get(
+  "/:id",
+  getInventoryById
+);
 
 module.exports = router;

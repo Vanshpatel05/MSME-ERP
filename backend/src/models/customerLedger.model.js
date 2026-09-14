@@ -1,56 +1,83 @@
 const mongoose = require("mongoose");
 
-const customerLedgerSchema = new mongoose.Schema(
-  {
-    customerId: {
-      type: mongoose.Schema.Types.ObjectId,
-      required: true,
-      ref: "Customer",
-    },
+const VALID_TRANSACTION_TYPES = [
+  "sale",
+  "payment",
+  "opening_balance",
+  "adjustment",
+];
 
-    transactionDate: {
-      type: Date,
-      required: true,
-    },
+const customerLedgerSchema =
+  new mongoose.Schema(
+    {
+      customerId: {
+        type: mongoose.Schema.Types.ObjectId,
+        required: true,
+        ref: "Customer",
+      },
 
-    transactionType: {
-      type: String,
-      required: true,
-      trim: true,
-    },
+      transactionDate: {
+        type: Date,
+        required: true,
+      },
 
-    referenceId: {
-      type: mongoose.Schema.Types.ObjectId,
-      required: true,
-    },
+      transactionType: {
+        type: String,
+        required: true,
+        trim: true,
+        enum: VALID_TRANSACTION_TYPES,
+      },
 
-    debit: {
-      type: mongoose.Schema.Types.Decimal128,
-      required: true,
-      default: 0,
-    },
+      referenceId: {
+        type: mongoose.Schema.Types.ObjectId,
+        required: true,
+      },
 
-    credit: {
-      type: mongoose.Schema.Types.Decimal128,
-      required: true,
-      default: 0,
-    },
+      debit: {
+        type: mongoose.Schema.Types.Decimal128,
+        required: true,
+        default: 0,
+      },
 
-    createdBy: {
-      type: mongoose.Schema.Types.ObjectId,
-      required: true,
-      ref: "User",
-    },
-  },
-  {
-    timestamps: true,
-    collection: "customer_ledger",
-  }
-);
+      credit: {
+        type: mongoose.Schema.Types.Decimal128,
+        required: true,
+        default: 0,
+      },
 
-const CustomerLedger = mongoose.model(
-  "CustomerLedger",
-  customerLedgerSchema
-);
+      createdBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        required: true,
+        ref: "User",
+      },
+    },
+    {
+      timestamps: true,
+      collection: "customer_ledger",
+    }
+  );
+
+// --------------------------------------------------
+// Indexes
+// --------------------------------------------------
+
+customerLedgerSchema.index({
+  customerId: 1,
+  transactionDate: 1,
+});
+
+customerLedgerSchema.index({
+  referenceId: 1,
+});
+
+customerLedgerSchema.index({
+  createdBy: 1,
+});
+
+const CustomerLedger =
+  mongoose.model(
+    "CustomerLedger",
+    customerLedgerSchema
+  );
 
 module.exports = CustomerLedger;

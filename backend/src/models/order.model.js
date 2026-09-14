@@ -8,9 +8,11 @@ const orderSchema = new mongoose.Schema(
       ref: "Sale",
     },
 
+    // Null is allowed only for Walk-in sales.
     customerId: {
       type: mongoose.Schema.Types.ObjectId,
-      required: true,
+      required: false,
+      default: null,
       ref: "Customer",
     },
 

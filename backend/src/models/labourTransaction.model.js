@@ -8,6 +8,12 @@ const labourTransactionSchema = new mongoose.Schema(
       ref: "Labour",
     },
 
+    branchId: {
+      type: mongoose.Schema.Types.ObjectId,
+      required: true,
+      ref: "Branch",
+    },
+
     transactionDate: {
       type: Date,
       required: true,
@@ -28,11 +34,6 @@ const labourTransactionSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
       ref: "User",
-    },
-
-    branchId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "Branch",
     },
 
     description: {

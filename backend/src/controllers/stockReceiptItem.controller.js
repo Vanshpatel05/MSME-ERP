@@ -1,8 +1,17 @@
+const mongoose = require("mongoose");
+
 const StockReceiptItem = require("../models/stockReceiptItem.model");
+
+// --------------------------------------------------
+// GET ALL STOCK RECEIPT ITEMS
+// --------------------------------------------------
 
 const getStockReceiptItems = async (req, res) => {
   try {
-    const items = await StockReceiptItem.find();
+    const items = await StockReceiptItem.find().sort({
+      createdAt: -1,
+    });
+
     res.status(200).json(items);
   } catch (error) {
     res.status(500).json({
@@ -12,9 +21,21 @@ const getStockReceiptItems = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// GET STOCK RECEIPT ITEM BY ID
+// --------------------------------------------------
+
 const getStockReceiptItemById = async (req, res) => {
   try {
-    const item = await StockReceiptItem.findById(req.params.id);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        message: "Invalid stock receipt item ID",
+      });
+    }
+
+    const item = await StockReceiptItem.findById(
+      req.params.id
+    );
 
     if (!item) {
       return res.status(404).json({
@@ -31,10 +52,26 @@ const getStockReceiptItemById = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// GET ITEMS BY RECEIPT
+// --------------------------------------------------
+
 const getStockReceiptItemsByReceipt = async (req, res) => {
   try {
+    if (
+      !mongoose.Types.ObjectId.isValid(
+        req.params.receiptId
+      )
+    ) {
+      return res.status(400).json({
+        message: "Invalid stock receipt ID",
+      });
+    }
+
     const items = await StockReceiptItem.find({
-      stockReceiptId: req.params.stockReceiptId,
+      stockReceiptId: req.params.receiptId,
+    }).sort({
+      createdAt: 1,
     });
 
     res.status(200).json(items);
