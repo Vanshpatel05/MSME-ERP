@@ -10,45 +10,18 @@ const isValidObjectId = (value) => {
   return mongoose.Types.ObjectId.isValid(value);
 };
 
-const isClientError = (message) => {
-  const clientErrorMessages = [
-    "required",
-    "invalid",
-    "not found",
-    "must be",
-    "cannot",
-    "already exists",
-    "not allowed",
-    "insufficient",
-    "exceed",
-    "return",
-  ];
-
-  return clientErrorMessages.some(
-    (text) =>
-      message &&
-      message
-        .toLowerCase()
-        .includes(text.toLowerCase())
-  );
-};
-
 // --------------------------------------------------
 // Create Sales Return
 // --------------------------------------------------
 
-const createSalesReturn = async (req, res) => {
+const createSalesReturn = async (req, res, next) => {
   try {
     // The user creating the return must come
     // from the authenticated JWT.
-    if (
-      !req.user ||
-      !req.user.userId
-    ) {
+    if (!req.user || !req.user.userId) {
       return res.status(401).json({
         success: false,
-        message:
-          "Authenticated user information is missing",
+        message: "Authenticated user information is missing",
       });
     }
 
@@ -60,30 +33,13 @@ const createSalesReturn = async (req, res) => {
         createdBy: req.user.userId,
       });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
-      message:
-        "Sales return created successfully",
+      message: "Sales return created successfully",
       data: salesReturn,
     });
   } catch (error) {
-    if (
-      isClientError(
-        error.message
-      )
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: error.message,
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      message:
-        "Failed to create sales return",
-      error: error.message,
-    });
+    next(error);
   }
 };
 
@@ -91,22 +47,17 @@ const createSalesReturn = async (req, res) => {
 // Get All Sales Returns
 // --------------------------------------------------
 
-const getSalesReturns = async (req, res) => {
+const getSalesReturns = async (req, res, next) => {
   try {
     const salesReturns =
       await salesReturnService.getSalesReturns();
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: salesReturns,
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message:
-        "Failed to fetch sales returns",
-      error: error.message,
-    });
+    next(error);
   }
 };
 
@@ -114,20 +65,14 @@ const getSalesReturns = async (req, res) => {
 // Get Sales Return By ID
 // --------------------------------------------------
 
-const getSalesReturnById = async (req, res) => {
+const getSalesReturnById = async (req, res, next) => {
   try {
-    const returnId =
-      req.params.id;
+    const returnId = req.params.id;
 
-    if (
-      !isValidObjectId(
-        returnId
-      )
-    ) {
+    if (!isValidObjectId(returnId)) {
       return res.status(400).json({
         success: false,
-        message:
-          "Invalid sales return ID",
+        message: "Invalid sales return ID",
       });
     }
 
@@ -136,28 +81,12 @@ const getSalesReturnById = async (req, res) => {
         returnId
       );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: salesReturn,
     });
   } catch (error) {
-    if (
-      isClientError(
-        error.message
-      )
-    ) {
-      return res.status(404).json({
-        success: false,
-        message: error.message,
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      message:
-        "Failed to fetch sales return",
-      error: error.message,
-    });
+    next(error);
   }
 };
 
@@ -167,21 +96,16 @@ const getSalesReturnById = async (req, res) => {
 
 const getSalesReturnsBySale = async (
   req,
-  res
+  res,
+  next
 ) => {
   try {
-    const saleId =
-      req.params.saleId;
+    const saleId = req.params.saleId;
 
-    if (
-      !isValidObjectId(
-        saleId
-      )
-    ) {
+    if (!isValidObjectId(saleId)) {
       return res.status(400).json({
         success: false,
-        message:
-          "Invalid sale ID",
+        message: "Invalid sale ID",
       });
     }
 
@@ -190,28 +114,12 @@ const getSalesReturnsBySale = async (
         saleId
       );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: salesReturns,
     });
   } catch (error) {
-    if (
-      isClientError(
-        error.message
-      )
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: error.message,
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      message:
-        "Failed to fetch sales returns for sale",
-      error: error.message,
-    });
+    next(error);
   }
 };
 
@@ -219,53 +127,34 @@ const getSalesReturnsBySale = async (
 // Get Sales Returns By Customer
 // --------------------------------------------------
 
-const getSalesReturnsByCustomer =
-  async (req, res) => {
-    try {
-      const customerId =
-        req.params.customerId;
+const getSalesReturnsByCustomer = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const customerId = req.params.customerId;
 
-      if (
-        !isValidObjectId(
-          customerId
-        )
-      ) {
-        return res.status(400).json({
-          success: false,
-          message:
-            "Invalid customer ID",
-        });
-      }
-
-      const salesReturns =
-        await salesReturnService.getSalesReturnsByCustomer(
-          customerId
-        );
-
-      res.status(200).json({
-        success: true,
-        data: salesReturns,
-      });
-    } catch (error) {
-      if (
-        isClientError(
-          error.message
-        )
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: error.message,
-        });
-      }
-
-      res.status(500).json({
+    if (!isValidObjectId(customerId)) {
+      return res.status(400).json({
         success: false,
-        message:
-          "Failed to fetch customer sales returns",
-        error: error.message,
+        message: "Invalid customer ID",
       });
     }
-  };
+
+    const salesReturns =
+      await salesReturnService.getSalesReturnsByCustomer(
+        customerId
+      );
+
+    return res.status(200).json({
+      success: true,
+      data: salesReturns,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 // --------------------------------------------------
 // Get Returnable Sale
@@ -273,21 +162,16 @@ const getSalesReturnsByCustomer =
 
 const getReturnableSale = async (
   req,
-  res
+  res,
+  next
 ) => {
   try {
-    const saleId =
-      req.params.saleId;
+    const saleId = req.params.saleId;
 
-    if (
-      !isValidObjectId(
-        saleId
-      )
-    ) {
+    if (!isValidObjectId(saleId)) {
       return res.status(400).json({
         success: false,
-        message:
-          "Invalid sale ID",
+        message: "Invalid sale ID",
       });
     }
 
@@ -296,28 +180,12 @@ const getReturnableSale = async (
         saleId
       );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: sale,
     });
   } catch (error) {
-    if (
-      isClientError(
-        error.message
-      )
-    ) {
-      return res.status(404).json({
-        success: false,
-        message: error.message,
-      });
-    }
-
-    res.status(500).json({
-      success: false,
-      message:
-        "Failed to fetch returnable sale",
-      error: error.message,
-    });
+    next(error);
   }
 };
 

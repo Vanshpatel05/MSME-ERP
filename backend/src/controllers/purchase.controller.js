@@ -18,20 +18,19 @@ const isValidObjectId = (value) => {
 // Get All Purchases
 // --------------------------------------------------
 
-const getPurchases = async (req, res) => {
+const getPurchases = async (req, res, next) => {
   try {
-    const purchases = await Purchase.find()
-      .sort({
-        purchaseDate: -1,
-        createdAt: -1,
-      });
-
-    res.status(200).json(purchases);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch purchases",
-      error: error.message,
+    const purchases = await Purchase.find().sort({
+      purchaseDate: -1,
+      createdAt: -1,
     });
+
+    return res.status(200).json({
+      success: true,
+      data: purchases,
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -39,31 +38,32 @@ const getPurchases = async (req, res) => {
 // Get Purchase By ID
 // --------------------------------------------------
 
-const getPurchaseById = async (req, res) => {
+const getPurchaseById = async (req, res, next) => {
   try {
     const purchaseId = req.params.id;
 
     if (!isValidObjectId(purchaseId)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid purchase ID",
       });
     }
 
-    const purchase =
-      await Purchase.findById(purchaseId);
+    const purchase = await Purchase.findById(purchaseId);
 
     if (!purchase) {
       return res.status(404).json({
+        success: false,
         message: "Purchase not found",
       });
     }
 
-    res.status(200).json(purchase);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch purchase",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: purchase,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -71,35 +71,30 @@ const getPurchaseById = async (req, res) => {
 // Get Purchases By Supplier
 // --------------------------------------------------
 
-const getPurchasesBySupplier = async (
-  req,
-  res
-) => {
+const getPurchasesBySupplier = async (req, res, next) => {
   try {
-    const supplierId =
-      req.params.supplierId;
+    const supplierId = req.params.supplierId;
 
     if (!isValidObjectId(supplierId)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid supplier ID",
       });
     }
 
-    const purchases =
-      await Purchase.find({
-        supplierId,
-      }).sort({
-        purchaseDate: -1,
-        createdAt: -1,
-      });
-
-    res.status(200).json(purchases);
-  } catch (error) {
-    res.status(500).json({
-      message:
-        "Failed to fetch supplier purchases",
-      error: error.message,
+    const purchases = await Purchase.find({
+      supplierId,
+    }).sort({
+      purchaseDate: -1,
+      createdAt: -1,
     });
+
+    return res.status(200).json({
+      success: true,
+      data: purchases,
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -107,35 +102,30 @@ const getPurchasesBySupplier = async (
 // Get Purchases By Branch
 // --------------------------------------------------
 
-const getPurchasesByBranch = async (
-  req,
-  res
-) => {
+const getPurchasesByBranch = async (req, res, next) => {
   try {
-    const branchId =
-      req.params.branchId;
+    const branchId = req.params.branchId;
 
     if (!isValidObjectId(branchId)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid branch ID",
       });
     }
 
-    const purchases =
-      await Purchase.find({
-        branchId,
-      }).sort({
-        purchaseDate: -1,
-        createdAt: -1,
-      });
-
-    res.status(200).json(purchases);
-  } catch (error) {
-    res.status(500).json({
-      message:
-        "Failed to fetch branch purchases",
-      error: error.message,
+    const purchases = await Purchase.find({
+      branchId,
+    }).sort({
+      purchaseDate: -1,
+      createdAt: -1,
     });
+
+    return res.status(200).json({
+      success: true,
+      data: purchases,
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -145,7 +135,8 @@ const getPurchasesByBranch = async (
 
 const createPurchaseController = async (
   req,
-  res
+  res,
+  next
 ) => {
   try {
     const {
@@ -153,29 +144,16 @@ const createPurchaseController = async (
       items,
     } = req.body;
 
-    // ----------------------------------------------
-    // Authenticated user
-    // ----------------------------------------------
-    //
-    // Never trust createdBy supplied by the client.
-    // ----------------------------------------------
-
-    if (
-      !req.user ||
-      !req.user.userId
-    ) {
+    // Never trust createdBy from the client.
+    if (!req.user || !req.user.userId) {
       return res.status(401).json({
+        success: false,
         message:
           "Authenticated user information is missing",
       });
     }
 
-    const createdBy =
-      req.user.userId;
-
-    // ----------------------------------------------
-    // Basic request validation
-    // ----------------------------------------------
+    const createdBy = req.user.userId;
 
     if (
       !purchaseData ||
@@ -183,64 +161,31 @@ const createPurchaseController = async (
       items.length === 0
     ) {
       return res.status(400).json({
+        success: false,
         message:
           "purchaseData and at least one item are required",
       });
     }
 
-    // ----------------------------------------------
-    // Create purchase
-    // ----------------------------------------------
+    const result = await createPurchase({
+      purchaseData,
+      items,
+      createdBy,
+    });
 
-    const result =
-      await createPurchase({
-        purchaseData,
-        items,
-        createdBy,
-      });
-
-    res.status(201).json({
-      message:
-        "Purchase created successfully",
-      ...result,
+    return res.status(201).json({
+      success: true,
+      message: "Purchase created successfully",
+      data: result,
     });
   } catch (error) {
-    const clientErrorMessages = [
-      "required",
-      "Invalid",
-      "not found",
-      "must be",
-      "cannot",
-      "already exists",
-      "not allowed",
-    ];
-
-    const isClientError =
-      clientErrorMessages.some(
-        (text) =>
-          error.message &&
-          error.message
-            .toLowerCase()
-            .includes(
-              text.toLowerCase()
-            )
-      );
-
-    if (isClientError) {
-      return res.status(400).json({
-        message:
-          "Failed to create purchase",
-        error: error.message,
-      });
-    }
-
-    res.status(500).json({
-      message:
-        "Failed to create purchase",
-      error: error.message,
-    });
+    next(error);
   }
 };
+
+// --------------------------------------------------
+// Exports
+// --------------------------------------------------
 
 module.exports = {
   getPurchases,

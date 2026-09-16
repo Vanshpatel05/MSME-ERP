@@ -14,9 +14,13 @@ const getCustomers = async (req, res) => {
   try {
     const customers = await getAllCustomers();
 
-    res.status(200).json(customers);
+    res.status(200).json({
+      success: true,
+      data: customers,
+    });
   } catch (error) {
     res.status(500).json({
+      success: false,
       message: "Failed to fetch customers",
       error: error.message,
     });

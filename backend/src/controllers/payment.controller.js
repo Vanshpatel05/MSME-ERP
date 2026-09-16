@@ -16,46 +16,23 @@ const isValidObjectId = (value) => {
   return mongoose.Types.ObjectId.isValid(value);
 };
 
-const isClientError = (message) => {
-  const clientErrorMessages = [
-    "required",
-    "invalid",
-    "not found",
-    "must be",
-    "cannot",
-    "already exists",
-    "not allowed",
-    "insufficient",
-  ];
-
-  return clientErrorMessages.some(
-    (text) =>
-      message &&
-      message
-        .toLowerCase()
-        .includes(text.toLowerCase())
-  );
-};
-
 // --------------------------------------------------
 // Get All Payments
 // --------------------------------------------------
 
-const getPayments = async (req, res) => {
+const getPayments = async (req, res, next) => {
   try {
-    const payments =
-      await Payment.find()
-        .sort({
-          paymentDate: -1,
-          createdAt: -1,
-        });
-
-    res.status(200).json(payments);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch payments",
-      error: error.message,
+    const payments = await Payment.find().sort({
+      paymentDate: -1,
+      createdAt: -1,
     });
+
+    return res.status(200).json({
+      success: true,
+      data: payments,
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -63,39 +40,32 @@ const getPayments = async (req, res) => {
 // Get Payment By ID
 // --------------------------------------------------
 
-const getPaymentById = async (
-  req,
-  res
-) => {
+const getPaymentById = async (req, res, next) => {
   try {
-    const paymentId =
-      req.params.id;
+    const paymentId = req.params.id;
 
-    if (
-      !isValidObjectId(paymentId)
-    ) {
+    if (!isValidObjectId(paymentId)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid payment ID",
       });
     }
 
-    const payment =
-      await Payment.findById(
-        paymentId
-      );
+    const payment = await Payment.findById(paymentId);
 
     if (!payment) {
       return res.status(404).json({
+        success: false,
         message: "Payment not found",
       });
     }
 
-    res.status(200).json(payment);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch payment",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: payment,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -103,99 +73,61 @@ const getPaymentById = async (
 // Get Payments By Customer
 // --------------------------------------------------
 
-const getPaymentsByCustomerController =
-  async (req, res) => {
-    try {
-      const customerId =
-        req.params.customerId;
+const getPaymentsByCustomerController = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const customerId = req.params.customerId;
 
-      if (
-        !isValidObjectId(
-          customerId
-        )
-      ) {
-        return res.status(400).json({
-          message:
-            "Invalid customer ID",
-        });
-      }
-
-      const payments =
-        await getPaymentsByCustomer(
-          customerId
-        );
-
-      res.status(200).json(
-        payments
-      );
-    } catch (error) {
-      if (
-        isClientError(
-          error.message
-        )
-      ) {
-        return res.status(400).json({
-          message:
-            error.message,
-        });
-      }
-
-      res.status(500).json({
-        message:
-          "Failed to fetch customer payments",
-        error: error.message,
+    if (!isValidObjectId(customerId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid customer ID",
       });
     }
-  };
+
+    const payments = await getPaymentsByCustomer(customerId);
+
+    return res.status(200).json({
+      success: true,
+      data: payments,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 // --------------------------------------------------
 // Get Payments By Sale
 // --------------------------------------------------
 
-const getPaymentsBySaleController =
-  async (req, res) => {
-    try {
-      const saleId =
-        req.params.saleId;
+const getPaymentsBySaleController = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const saleId = req.params.saleId;
 
-      if (
-        !isValidObjectId(
-          saleId
-        )
-      ) {
-        return res.status(400).json({
-          message:
-            "Invalid sale ID",
-        });
-      }
-
-      const payments =
-        await getPaymentsBySale(
-          saleId
-        );
-
-      res.status(200).json(
-        payments
-      );
-    } catch (error) {
-      if (
-        isClientError(
-          error.message
-        )
-      ) {
-        return res.status(400).json({
-          message:
-            error.message,
-        });
-      }
-
-      res.status(500).json({
-        message:
-          "Failed to fetch sale payments",
-        error: error.message,
+    if (!isValidObjectId(saleId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid sale ID",
       });
     }
-  };
+
+    const payments = await getPaymentsBySale(saleId);
+
+    return res.status(200).json({
+      success: true,
+      data: payments,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 // --------------------------------------------------
 // Receive Payment
@@ -203,129 +135,108 @@ const getPaymentsBySaleController =
 //
 // IMPORTANT:
 //
-// receivedBy is taken from the authenticated
-// JWT user, NOT from req.body.
+// receivedBy comes from the authenticated JWT user.
 //
-// branchId remains supplied by the request because
-// it represents the branch that ACTUALLY received
-// the money.
+// branchId comes from the request because it represents
+// the branch that ACTUALLY received the money.
 //
-// This allows:
+// Example:
 //
 // Sale at DCD-01
 // Payment received at DCD-02
 //
-// which is part of our agreed business design.
+// This is allowed by our business design.
 // --------------------------------------------------
 
-const receivePaymentController =
-  async (req, res) => {
-    try {
-      const {
-        saleId,
-        amount,
-        paymentMode,
-        paymentDate,
-        branchId,
-        referenceNumber,
-        notes,
-      } = req.body;
+const receivePaymentController = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    const {
+      saleId,
+      amount,
+      paymentMode,
+      paymentDate,
+      branchId,
+      referenceNumber,
+      notes,
+    } = req.body;
 
-      // ----------------------------------------------
-      // Authenticated user
-      // ----------------------------------------------
+    // ----------------------------------------------
+    // Authenticated user
+    // ----------------------------------------------
 
-      if (
-        !req.user ||
-        !req.user.userId
-      ) {
-        return res.status(401).json({
-          message:
-            "Authenticated user information is missing",
-        });
-      }
-
-      const receivedBy =
-        req.user.userId;
-
-      // ----------------------------------------------
-      // Basic validation
-      // ----------------------------------------------
-
-      if (
-        !saleId ||
-        !amount ||
-        !paymentMode ||
-        !branchId
-      ) {
-        return res.status(400).json({
-          message:
-            "saleId, amount, paymentMode and branchId are required",
-        });
-      }
-
-      if (
-        !isValidObjectId(
-          saleId
-        )
-      ) {
-        return res.status(400).json({
-          message:
-            "Invalid sale ID",
-        });
-      }
-
-      if (
-        !isValidObjectId(
-          branchId
-        )
-      ) {
-        return res.status(400).json({
-          message:
-            "Invalid branch ID",
-        });
-      }
-
-      // ----------------------------------------------
-      // Receive payment
-      // ----------------------------------------------
-
-      const result =
-        await receivePayment({
-          saleId,
-          amount,
-          paymentMode,
-          paymentDate,
-          branchId,
-          receivedBy,
-          referenceNumber,
-          notes,
-        });
-
-      res.status(201).json({
-        message:
-          "Payment received successfully",
-        ...result,
-      });
-    } catch (error) {
-      if (
-        isClientError(
-          error.message
-        )
-      ) {
-        return res.status(400).json({
-          message:
-            error.message,
-        });
-      }
-
-      res.status(500).json({
-        message:
-          "Failed to receive payment",
-        error: error.message,
+    if (!req.user || !req.user.userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authenticated user information is missing",
       });
     }
-  };
+
+    const receivedBy = req.user.userId;
+
+    // ----------------------------------------------
+    // Basic validation
+    // ----------------------------------------------
+
+    if (
+      !saleId ||
+      amount === undefined ||
+      amount === null ||
+      !paymentMode ||
+      !branchId
+    ) {
+      return res.status(400).json({
+        success: false,
+        message:
+          "saleId, amount, paymentMode and branchId are required",
+      });
+    }
+
+    if (!isValidObjectId(saleId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid sale ID",
+      });
+    }
+
+    if (!isValidObjectId(branchId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid branch ID",
+      });
+    }
+
+    // ----------------------------------------------
+    // Receive payment
+    // ----------------------------------------------
+
+    const result = await receivePayment({
+      saleId,
+      amount,
+      paymentMode,
+      paymentDate,
+      branchId,
+      receivedBy,
+      referenceNumber,
+      notes,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Payment received successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// --------------------------------------------------
+// Exports
+// --------------------------------------------------
 
 module.exports = {
   getPayments,

@@ -1,11 +1,14 @@
 require("dotenv").config();
 
 const express = require("express");
+const helmet = require("helmet");
+const cors = require("cors");
+const rateLimit = require("express-rate-limit");
+
 const connectDB = require("./config/db");
 
-const { authenticateToken } = require("./middleware/auth.middleware");
-
 const authRoutes = require("./routes/auth.routes");
+const authenticateToken = require("./middleware/auth.middleware");
 
 const branchRoutes = require("./routes/branch.routes");
 const customerRoutes = require("./routes/customer.routes");
@@ -34,21 +37,70 @@ const supplierRoutes = require("./routes/supplier.routes");
 const userRoutes = require("./routes/user.routes");
 
 const app = express();
-
-app.use(express.json());
-
 const PORT = process.env.PORT || 5000;
 
-connectDB();
+/*
+|--------------------------------------------------------------------------
+| Security Middleware
+|--------------------------------------------------------------------------
+*/
+
+// Adds common security-related HTTP headers.
+app.use(helmet());
+
+// Allow cross-origin requests.
+// Flutter mobile/desktop development does not require a specific browser
+// origin, so we keep this permissive for now.
+app.use(
+  cors({
+    origin: true,
+  })
+);
+
+// Limit JSON request size to prevent unnecessarily large payloads.
+app.use(express.json({ limit: "1mb" }));
+
+/*
+|--------------------------------------------------------------------------
+| Public Routes
+|--------------------------------------------------------------------------
+*/
 
 app.get("/", (req, res) => {
-  res.send("Dipika Cement Depo Backend is running!");
+  res.status(200).json({
+    success: true,
+    message: "Dipika Cement Depo Backend is running!",
+  });
 });
 
-// Public authentication route
+/*
+|--------------------------------------------------------------------------
+| Authentication
+|--------------------------------------------------------------------------
+*/
+
+// Login-specific rate limiter.
+// This protects the login endpoint from repeated brute-force attempts.
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many login attempts. Please try again later.",
+  },
+});
+
+app.use("/api/auth/login", loginLimiter);
 app.use("/api/auth", authRoutes);
 
-// Everything below this point requires a valid JWT
+/*
+|--------------------------------------------------------------------------
+| Protected Routes
+|--------------------------------------------------------------------------
+*/
+
 app.use(authenticateToken);
 
 app.use("/api/branches", branchRoutes);
@@ -77,6 +129,101 @@ app.use("/api/stock-transfer-items", stockTransferItemRoutes);
 app.use("/api/suppliers", supplierRoutes);
 app.use("/api/users", userRoutes);
 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+/*
+|--------------------------------------------------------------------------
+| 404 Handler
+|--------------------------------------------------------------------------
+*/
+
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Route not found: ${req.method} ${req.originalUrl}`,
+  });
 });
+
+/*
+|--------------------------------------------------------------------------
+| Global Error Handler
+|--------------------------------------------------------------------------
+*/
+
+app.use((error, req, res, next) => {
+  console.error("Unhandled server error:", error);
+
+  // Invalid JSON body
+  if (
+    error instanceof SyntaxError &&
+    error.status === 400 &&
+    "body" in error
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid JSON request body",
+    });
+  }
+
+  // JSON payload too large
+  if (error.type === "entity.too.large") {
+    return res.status(413).json({
+      success: false,
+      message: "Request body is too large",
+    });
+  }
+
+  const statusCode = error.statusCode || error.status || 500;
+
+  return res.status(statusCode).json({
+    success: false,
+    message:
+      statusCode === 500
+        ? "Internal server error"
+        : error.message || "Request failed",
+  });
+});
+
+/*
+|--------------------------------------------------------------------------
+| Server Startup
+|--------------------------------------------------------------------------
+*/
+
+let server;
+
+async function startServer() {
+  try {
+    await connectDB();
+
+    server = app.listen(PORT, () => {
+      console.log(`Server running on port ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Failed to start server:", error);
+    process.exit(1);
+  }
+}
+
+/*
+|--------------------------------------------------------------------------
+| Graceful Shutdown
+|--------------------------------------------------------------------------
+*/
+
+function shutdown(signal) {
+  console.log(`${signal} received. Shutting down server...`);
+
+  if (!server) {
+    process.exit(0);
+    return;
+  }
+
+  server.close(() => {
+    console.log("HTTP server closed.");
+    process.exit(0);
+  });
+}
+
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+
+startServer();

@@ -18,20 +18,19 @@ const isValidObjectId = (value) => {
 // Get All Sales
 // --------------------------------------------------
 
-const getSales = async (req, res) => {
+const getSales = async (req, res, next) => {
   try {
-    const sales = await Sale.find()
-      .sort({
-        saleDate: -1,
-        createdAt: -1,
-      });
-
-    res.status(200).json(sales);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch sales",
-      error: error.message,
+    const sales = await Sale.find().sort({
+      saleDate: -1,
+      createdAt: -1,
     });
+
+    return res.status(200).json({
+      success: true,
+      data: sales,
+    });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -39,12 +38,13 @@ const getSales = async (req, res) => {
 // Get Sale By ID
 // --------------------------------------------------
 
-const getSaleById = async (req, res) => {
+const getSaleById = async (req, res, next) => {
   try {
     const saleId = req.params.id;
 
     if (!isValidObjectId(saleId)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid sale ID",
       });
     }
@@ -53,16 +53,17 @@ const getSaleById = async (req, res) => {
 
     if (!sale) {
       return res.status(404).json({
+        success: false,
         message: "Sale not found",
       });
     }
 
-    res.status(200).json(sale);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch sale",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: sale,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -70,12 +71,13 @@ const getSaleById = async (req, res) => {
 // Get Sales By Customer
 // --------------------------------------------------
 
-const getSalesByCustomer = async (req, res) => {
+const getSalesByCustomer = async (req, res, next) => {
   try {
     const customerId = req.params.customerId;
 
     if (!isValidObjectId(customerId)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid customer ID",
       });
     }
@@ -87,12 +89,12 @@ const getSalesByCustomer = async (req, res) => {
       createdAt: -1,
     });
 
-    res.status(200).json(sales);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch customer sales",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: sales,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -100,12 +102,13 @@ const getSalesByCustomer = async (req, res) => {
 // Get Sales By Selling Branch
 // --------------------------------------------------
 
-const getSalesByBranch = async (req, res) => {
+const getSalesByBranch = async (req, res, next) => {
   try {
     const branchId = req.params.branchId;
 
     if (!isValidObjectId(branchId)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid branch ID",
       });
     }
@@ -117,12 +120,12 @@ const getSalesByBranch = async (req, res) => {
       createdAt: -1,
     });
 
-    res.status(200).json(sales);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch branch sales",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: sales,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -141,82 +144,83 @@ const getSalesByBranch = async (req, res) => {
 // and customerPhone are stored directly on Sale.
 // --------------------------------------------------
 
-const searchSales = async (req, res) => {
+const searchSales = async (req, res, next) => {
   try {
     const query = req.query.q;
 
-    if (
-      !query ||
-      !String(query).trim()
-    ) {
+    if (!query || !String(query).trim()) {
       return res.status(400).json({
         success: false,
         message: "Search query is required",
       });
     }
 
-    const searchText =
-      String(query).trim();
+    const searchText = String(query).trim();
 
-    // Escape regex special characters
-    // so user input is treated as plain text.
-    const escapedSearchText =
-      searchText.replace(
-        /[.*+?^${}()|[\]\\]/g,
-        "\\$&"
-      );
+    // Escape regex special characters so user
+    // input is treated as plain text.
+    const escapedSearchText = searchText.replace(
+      /[.*+?^${}()|[\]\\]/g,
+      "\\$&"
+    );
 
-    const searchRegex =
-      new RegExp(
-        escapedSearchText,
-        "i"
-      );
+    const searchRegex = new RegExp(
+      escapedSearchText,
+      "i"
+    );
 
-    const sales =
-      await Sale.find({
-        $or: [
-          {
-            invoiceNumber:
-              searchRegex,
-          },
-          {
-            customerName:
-              searchRegex,
-          },
-          {
-            customerPhone:
-              searchRegex,
-          },
-        ],
+    const sales = await Sale.find({
+      $or: [
+        {
+          invoiceNumber: searchRegex,
+        },
+        {
+          customerName: searchRegex,
+        },
+        {
+          customerPhone: searchRegex,
+        },
+      ],
+    })
+      .sort({
+        saleDate: -1,
+        createdAt: -1,
       })
-        .sort({
-          saleDate: -1,
-          createdAt: -1,
-        })
-        .select(
-          "_id invoiceNumber customerId customerName customerPhone sellingBranchId fulfillmentBranchId saleDate totalAmount paymentType paymentStatus invoiceRequired siteId"
-        );
+      .select(
+        "_id invoiceNumber customerId customerName customerPhone sellingBranchId fulfillmentBranchId saleDate totalAmount paymentType paymentStatus invoiceRequired siteId"
+      );
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       data: sales,
     });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: "Failed to search sales",
-      error: error.message,
-    });
+    next(error);
   }
 };
 
 // --------------------------------------------------
 // Create Sale
 // --------------------------------------------------
+//
+// createdBy MUST come from the authenticated JWT.
+//
+// The service is responsible for the complete
+// business transaction:
+// - sale
+// - sale items
+// - inventory
+// - order
+// - order items
+// - payment
+// - customer ledger
+// - daily book
+// --------------------------------------------------
 
 const createSaleController = async (
   req,
-  res
+  res,
+  next
 ) => {
   try {
     const {
@@ -228,23 +232,16 @@ const createSaleController = async (
     // ----------------------------------------------
     // Authentication
     // ----------------------------------------------
-    //
-    // createdBy MUST come from the authenticated
-    // JWT, not from the request body.
-    // ----------------------------------------------
 
-    if (
-      !req.user ||
-      !req.user.userId
-    ) {
+    if (!req.user || !req.user.userId) {
       return res.status(401).json({
+        success: false,
         message:
           "Authenticated user information is missing",
       });
     }
 
-    const createdBy =
-      req.user.userId;
+    const createdBy = req.user.userId;
 
     // ----------------------------------------------
     // Basic request validation
@@ -256,6 +253,7 @@ const createSaleController = async (
       items.length === 0
     ) {
       return res.status(400).json({
+        success: false,
         message:
           "saleData and at least one item are required",
       });
@@ -265,64 +263,26 @@ const createSaleController = async (
     // Create complete sale
     // ----------------------------------------------
 
-    const result =
-      await createSale({
-        saleData,
-        items,
-        paymentData,
-        createdBy,
-      });
+    const result = await createSale({
+      saleData,
+      items,
+      paymentData,
+      createdBy,
+    });
 
-    res.status(201).json({
-      message:
-        "Sale created successfully",
-      ...result,
+    return res.status(201).json({
+      success: true,
+      message: "Sale created successfully",
+      data: result,
     });
   } catch (error) {
-    // ----------------------------------------------
-    // Business / validation errors
-    // ----------------------------------------------
-
-    const clientErrorMessages = [
-      "required",
-      "Invalid",
-      "not found",
-      "must be",
-      "cannot",
-      "already exists",
-      "not allowed",
-    ];
-
-    const isClientError =
-      clientErrorMessages.some(
-        (text) =>
-          error.message &&
-          error.message
-            .toLowerCase()
-            .includes(
-              text.toLowerCase()
-            )
-      );
-
-    if (isClientError) {
-      return res.status(400).json({
-        message:
-          "Failed to create sale",
-        error: error.message,
-      });
-    }
-
-    // ----------------------------------------------
-    // Unexpected server/database errors
-    // ----------------------------------------------
-
-    res.status(500).json({
-      message:
-        "Failed to create sale",
-      error: error.message,
-    });
+    next(error);
   }
 };
+
+// --------------------------------------------------
+// Exports
+// --------------------------------------------------
 
 module.exports = {
   getSales,
