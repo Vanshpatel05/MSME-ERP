@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/customer_service.dart';
+import 'customer_profile_screen.dart';
 
 class CustomersScreen extends StatefulWidget {
   const CustomersScreen({super.key});
@@ -136,10 +137,10 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
       actions: [
         IconButton(
-          onPressed: () {},
-          tooltip: 'Customer options',
+          onPressed: _loadCustomers,
+          tooltip: 'Refresh customers',
           icon: const Icon(
-            Icons.more_vert,
+            Icons.refresh,
             color: primaryColor,
           ),
         ),
@@ -556,7 +557,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   Widget _buildCustomerAvatar(String name) {
-    final firstLetter = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final firstLetter =
+        name.isNotEmpty ? name[0].toUpperCase() : '?';
 
     return CircleAvatar(
       radius: 23,
@@ -637,10 +639,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   void _openCustomer(_Customer customer) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          '${customer.name} profile will open here.',
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => CustomerProfileScreen(
+          customerId: customer.id,
         ),
       ),
     );
@@ -671,12 +674,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
 }
 
 class _Customer {
+  final String id;
   final String name;
   final String phone;
   final String type;
   final double outstanding;
 
   const _Customer({
+    required this.id,
     required this.name,
     required this.phone,
     required this.type,
@@ -685,9 +690,11 @@ class _Customer {
 
   factory _Customer.fromJson(Map<String, dynamic> json) {
     return _Customer(
+      id: json['_id']?.toString() ?? '',
       name: json['name']?.toString() ?? 'Unnamed Customer',
       phone: json['phone']?.toString() ?? '',
-      type: json['type']?.toString().toUpperCase() ?? 'CUSTOMER',
+      type: json['customerType']?.toString().toUpperCase() ??
+          'CUSTOMER',
       outstanding: _parseAmount(json['outstanding']),
     );
   }
@@ -704,3 +711,4 @@ class _Customer {
     return double.tryParse(value.toString()) ?? 0;
   }
 }
+

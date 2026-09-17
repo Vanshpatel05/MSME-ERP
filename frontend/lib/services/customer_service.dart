@@ -22,4 +22,30 @@ class CustomerService {
         )
         .toList();
   }
+
+  Future<Map<String, dynamic>> getCustomerById(
+    String customerId,
+  ) async {
+    if (customerId.trim().isEmpty) {
+      throw ApiException(
+        statusCode: 400,
+        message: 'Customer ID is required.',
+      );
+    }
+
+    final response = await _apiClient.get(
+      '/customers/$customerId',
+    );
+
+    final data = response['data'];
+
+    if (data is! Map) {
+      throw ApiException(
+        statusCode: 500,
+        message: 'Invalid customer response from server.',
+      );
+    }
+
+    return Map<String, dynamic>.from(data);
+  }
 }

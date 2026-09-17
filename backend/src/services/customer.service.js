@@ -25,10 +25,44 @@ const validateCustomerId = (customerId) => {
 // --------------------------------------------------
 
 const getAllCustomers = async () => {
-  return Customer.find().sort({
-    name: 1,
-    createdAt: -1,
-  });
+  return Customer.aggregate([
+    {
+      $lookup: {
+        from: CustomerLedger.collection.name,
+        localField: "_id",
+        foreignField: "customerId",
+        as: "ledgerEntries",
+      },
+    },
+
+    {
+      $addFields: {
+        outstanding: {
+          $subtract: [
+            {
+              $sum: "$ledgerEntries.debit",
+            },
+            {
+              $sum: "$ledgerEntries.credit",
+            },
+          ],
+        },
+      },
+    },
+
+    {
+      $project: {
+        ledgerEntries: 0,
+      },
+    },
+
+    {
+      $sort: {
+        name: 1,
+        createdAt: -1,
+      },
+    },
+  ]);
 };
 
 // --------------------------------------------------

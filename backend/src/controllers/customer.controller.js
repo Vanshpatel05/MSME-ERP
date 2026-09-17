@@ -36,7 +36,10 @@ const getCustomerById = async (req, res) => {
     const customer =
       await getCustomerByIdService(req.params.id);
 
-    res.status(200).json(customer);
+    res.status(200).json({
+      success: true,
+      data: customer,
+  });
   } catch (error) {
     if (
       error.message === "Invalid customer ID"
