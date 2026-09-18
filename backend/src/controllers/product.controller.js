@@ -13,9 +13,13 @@ const getProducts = async (req, res) => {
   try {
     const products = await getAllProducts();
 
-    res.status(200).json(products);
+    res.status(200).json({
+      success: true,
+      data: products,
+    });
   } catch (error) {
     res.status(500).json({
+      success: false,
       message: "Failed to fetch products",
       error: error.message,
     });
@@ -27,27 +31,34 @@ const getProductById = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid product ID",
       });
     }
 
     const product = await getProductByIdService(req.params.id);
 
-    res.status(200).json(product);
+    res.status(200).json({
+      success: true,
+      data: product,
+    });
   } catch (error) {
     if (error.message === "Invalid product ID") {
       return res.status(400).json({
+        success: false,
         message: error.message,
       });
     }
 
     if (error.message === "Product not found") {
       return res.status(404).json({
+        success: false,
         message: error.message,
       });
     }
 
     res.status(500).json({
+      success: false,
       message: "Failed to fetch product",
       error: error.message,
     });
@@ -59,7 +70,10 @@ const createProduct = async (req, res) => {
   try {
     const product = await createProductService(req.body);
 
-    res.status(201).json(product);
+    res.status(201).json({
+      success: true,
+      data: product,
+    });
   } catch (error) {
     const clientErrors = [
       "Product code is required",
@@ -74,11 +88,13 @@ const createProduct = async (req, res) => {
       error.code === 11000
     ) {
       return res.status(400).json({
+        success: false,
         message: error.message,
       });
     }
 
     res.status(500).json({
+      success: false,
       message: "Failed to create product",
       error: error.message,
     });
@@ -90,6 +106,7 @@ const updateProduct = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid product ID",
       });
     }
@@ -99,7 +116,10 @@ const updateProduct = async (req, res) => {
       req.body
     );
 
-    res.status(200).json(product);
+    res.status(200).json({
+      success: true,
+      data: product,
+    });
   } catch (error) {
     const clientErrors = [
       "Invalid product ID",
@@ -118,11 +138,13 @@ const updateProduct = async (req, res) => {
         error.message === "Product not found" ? 404 : 400;
 
       return res.status(statusCode).json({
+        success: false,
         message: error.message,
       });
     }
 
     res.status(500).json({
+      success: false,
       message: "Failed to update product",
       error: error.message,
     });
@@ -134,22 +156,28 @@ const deleteProduct = async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({
+        success: false,
         message: "Invalid product ID",
       });
     }
 
     const result = await deleteProductService(req.params.id);
 
-    res.status(200).json(result);
+    res.status(200).json({
+      success: true,
+      data: result,
+    });
   } catch (error) {
     if (error.message === "Invalid product ID") {
       return res.status(400).json({
+        success: false,
         message: error.message,
       });
     }
 
     if (error.message === "Product not found") {
       return res.status(404).json({
+        success: false,
         message: error.message,
       });
     }
@@ -159,11 +187,13 @@ const deleteProduct = async (req, res) => {
       "Product cannot be deleted because transaction or stock history exists. Deactivate the product instead."
     ) {
       return res.status(400).json({
+        success: false,
         message: error.message,
       });
     }
 
     res.status(500).json({
+      success: false,
       message: "Failed to delete product",
       error: error.message,
     });
