@@ -10,14 +10,14 @@ class AuthService {
     required String login,
     required String password,
   }) async {
-    final response = await _apiClient.post(
-      AppConstants.loginEndpoint,
-      body: {
-        'login': login,
-        'password': password,
-      },
-    );
-
+   final response = await _apiClient.post(
+  AppConstants.loginEndpoint,
+  authenticated: false,
+  body: {
+    'login': login,
+    'password': password,
+  },
+);
     final data = response['data'];
 
     if (data is! Map<String, dynamic>) {

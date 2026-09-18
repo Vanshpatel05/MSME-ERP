@@ -11,7 +11,7 @@ class ApiClient {
   Future<Map<String, dynamic>> post(
     String endpoint, {
     Map<String, dynamic>? body,
-    bool authenticated = false,
+    bool authenticated = true,
   }) async {
     final headers = <String, String>{
       'Content-Type': 'application/json',

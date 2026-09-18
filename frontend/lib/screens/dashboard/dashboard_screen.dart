@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../customers/customers_screen.dart';
+import '../sales/sales_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -699,58 +700,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildBottomNavigation() {
-    return BottomNavigationBar(
-      currentIndex: _navigationIndex,
-      onTap: (index) {
-  if (index == 0) {
-    // Home
-    setState(() {
-      _navigationIndex = 0;
-    });
-    return;
-  }
+  return BottomNavigationBar(
+    currentIndex: _navigationIndex,
+    onTap: (index) {
+      if (index == 0) {
+        // Home
+        setState(() {
+          _navigationIndex = 0;
+        });
+        return;
+      }
 
-  if (index == 3) {
-    // Customers
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (context) => const CustomersScreen(),
-      ),
-    );
-    return;
-  }
+      if (index == 1) {
+        // Sales
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const SalesScreen(),
+          ),
+        );
+        return;
+      }
 
-  setState(() {
-    _navigationIndex = index;
-  });
+      if (index == 3) {
+        // Customers
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const CustomersScreen(),
+          ),
+        );
+        return;
+      }
 
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(
-      content: Text(
-        '${_navigationItems[index].label} screen will be connected next.',
-      ),
-    ),
+      setState(() {
+        _navigationIndex = index;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${_navigationItems[index].label} screen will be connected next.',
+          ),
+        ),
+      );
+    },
+    type: BottomNavigationBarType.fixed,
+    backgroundColor: Colors.white,
+    selectedItemColor: secondaryColor,
+    unselectedItemColor: tertiaryColor,
+    selectedFontSize: 10,
+    unselectedFontSize: 10,
+    elevation: 8,
+    items: _navigationItems
+        .map(
+          (item) => BottomNavigationBarItem(
+            icon: Icon(item.icon),
+            activeIcon: Icon(item.selectedIcon),
+            label: item.label,
+          ),
+        )
+        .toList(),
   );
-},
-      type: BottomNavigationBarType.fixed,
-      backgroundColor: Colors.white,
-      selectedItemColor: secondaryColor,
-      unselectedItemColor: tertiaryColor,
-      selectedFontSize: 10,
-      unselectedFontSize: 10,
-      elevation: 8,
-      items: _navigationItems
-          .map(
-            (item) => BottomNavigationBarItem(
-              icon: Icon(item.icon),
-              activeIcon: Icon(item.selectedIcon),
-              label: item.label,
-            ),
-          )
-          .toList(),
-    );
-  }
+}
 
   Widget _buildFloatingActionButton() {
     return FloatingActionButton(

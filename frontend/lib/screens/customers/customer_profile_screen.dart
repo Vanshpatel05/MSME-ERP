@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../services/customer_service.dart';
+import '../../services/customer_site_service.dart';
 
 class CustomerProfileScreen extends StatefulWidget {
   final String customerId;
@@ -23,11 +24,16 @@ class _CustomerProfileScreenState
   static const Color backgroundColor = Color(0xFFF1F5F9);
 
   final CustomerService _customerService = CustomerService();
+  final CustomerSiteService _customerSiteService =
+      CustomerSiteService();
 
   Map<String, dynamic>? _customer;
+  List<Map<String, dynamic>> _customerSites = [];
 
   bool _isLoading = true;
+  bool _isSitesLoading = true;
   String? _errorMessage;
+  String? _sitesErrorMessage;
 
   @override
   void initState() {
@@ -39,25 +45,63 @@ class _CustomerProfileScreenState
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _isSitesLoading = true;
+      _sitesErrorMessage = null;
     });
 
     try {
-      final customer = await _customerService.getCustomerById(
-        widget.customerId,
-      );
+      final results = await Future.wait([
+        _customerService.getCustomerById(widget.customerId),
+        _customerSiteService.getCustomerSites(widget.customerId),
+      ]);
 
       if (!mounted) return;
 
       setState(() {
-        _customer = customer;
+        _customer =
+            results[0] as Map<String, dynamic>;
+
+        _customerSites =
+            results[1] as List<Map<String, dynamic>>;
+
         _isLoading = false;
+        _isSitesLoading = false;
       });
     } catch (error) {
       if (!mounted) return;
 
       setState(() {
         _isLoading = false;
+        _isSitesLoading = false;
         _errorMessage = error.toString();
+      });
+    }
+  }
+
+  Future<void> _loadCustomerSites() async {
+    setState(() {
+      _isSitesLoading = true;
+      _sitesErrorMessage = null;
+    });
+
+    try {
+      final sites =
+          await _customerSiteService.getCustomerSites(
+        widget.customerId,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _customerSites = sites;
+        _isSitesLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isSitesLoading = false;
+        _sitesErrorMessage = error.toString();
       });
     }
   }
@@ -124,7 +168,8 @@ class _CustomerProfileScreenState
                 maxWidth: 1000,
               ),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+                crossAxisAlignment:
+                    CrossAxisAlignment.stretch,
                 children: [
                   _buildHeaderCard(),
                   const SizedBox(height: 14),
@@ -132,15 +177,7 @@ class _CustomerProfileScreenState
                   const SizedBox(height: 14),
                   _buildQuickActions(),
                   const SizedBox(height: 14),
-                  _buildSectionCard(
-                    icon: Icons.location_on_outlined,
-                    title: 'Customer Sites',
-                    subtitle:
-                        'Site-wise billing and delivery locations',
-                    onTap: () {
-                      _showComingSoon('Customer sites');
-                    },
-                  ),
+                  _buildCustomerSitesSection(),
                   const SizedBox(height: 10),
                   _buildSectionCard(
                     icon: Icons.receipt_long_outlined,
@@ -148,12 +185,15 @@ class _CustomerProfileScreenState
                     subtitle:
                         'View this customer\'s sales and invoices',
                     onTap: () {
-                      _showComingSoon('Sales & invoice history');
+                      _showComingSoon(
+                        'Sales & invoice history',
+                      );
                     },
                   ),
                   const SizedBox(height: 10),
                   _buildSectionCard(
-                    icon: Icons.account_balance_wallet_outlined,
+                    icon:
+                        Icons.account_balance_wallet_outlined,
                     title: 'Ledger History',
                     subtitle:
                         'View debit, credit and outstanding movements',
@@ -163,7 +203,8 @@ class _CustomerProfileScreenState
                   ),
                   const SizedBox(height: 10),
                   _buildSectionCard(
-                    icon: Icons.assignment_return_outlined,
+                    icon:
+                        Icons.assignment_return_outlined,
                     title: 'Returns',
                     subtitle:
                         'View returned items and adjusted invoices',
@@ -185,20 +226,28 @@ class _CustomerProfileScreenState
 
   Widget _buildHeaderCard() {
     final name =
-        _customer?['name']?.toString() ?? 'Unnamed Customer';
+        _customer?['name']?.toString() ??
+            'Unnamed Customer';
 
     final customerCode =
         _customer?['customerCode']?.toString() ?? '';
 
     final customerType =
-        _customer?['customerType']?.toString().toUpperCase() ??
+        _customer?['customerType']
+                ?.toString()
+                .toUpperCase() ??
             'CUSTOMER';
 
-    final phone = _customer?['phone']?.toString() ?? '';
-    final address = _customer?['address']?.toString() ?? '';
+    final phone =
+        _customer?['phone']?.toString() ?? '';
+
+    final address =
+        _customer?['address']?.toString() ?? '';
 
     final firstLetter =
-        name.isNotEmpty ? name[0].toUpperCase() : '?';
+        name.isNotEmpty
+            ? name[0].toUpperCase()
+            : '?';
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -215,7 +264,8 @@ class _CustomerProfileScreenState
             children: [
               CircleAvatar(
                 radius: 32,
-                backgroundColor: const Color(0xFFFFEDD5),
+                backgroundColor:
+                    const Color(0xFFFFEDD5),
                 child: Text(
                   firstLetter,
                   style: const TextStyle(
@@ -228,12 +278,14 @@ class _CustomerProfileScreenState
               const SizedBox(width: 15),
               Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment:
+                      CrossAxisAlignment.start,
                   children: [
                     Text(
                       name,
                       maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      overflow:
+                          TextOverflow.ellipsis,
                       style: const TextStyle(
                         color: primaryColor,
                         fontSize: 20,
@@ -249,12 +301,15 @@ class _CustomerProfileScreenState
                             style: const TextStyle(
                               color: tertiaryColor,
                               fontSize: 12,
-                              fontWeight: FontWeight.w600,
+                              fontWeight:
+                                  FontWeight.w600,
                             ),
                           ),
                         if (customerCode.isNotEmpty)
                           const SizedBox(width: 10),
-                        _buildTypeBadge(customerType),
+                        _buildTypeBadge(
+                          customerType,
+                        ),
                       ],
                     ),
                   ],
@@ -271,7 +326,8 @@ class _CustomerProfileScreenState
               'Phone',
               phone,
             ),
-          if (phone.isNotEmpty && address.isNotEmpty)
+          if (phone.isNotEmpty &&
+              address.isNotEmpty)
             const SizedBox(height: 11),
           if (address.isNotEmpty)
             _buildInfoRow(
@@ -286,10 +342,14 @@ class _CustomerProfileScreenState
 
   Widget _buildFinancialCard() {
     final outstanding =
-        _parseAmount(_customer?['outstanding']);
+        _parseAmount(
+          _customer?['outstanding'],
+        );
 
     final creditLimit =
-        _parseAmount(_customer?['creditLimit']);
+        _parseAmount(
+          _customer?['creditLimit'],
+        );
 
     final isCredit = outstanding < 0;
 
@@ -304,7 +364,9 @@ class _CustomerProfileScreenState
           Expanded(
             child: _buildFinancialItem(
               'Outstanding',
-              _formatCurrency(outstanding.abs()),
+              _formatCurrency(
+                outstanding.abs(),
+              ),
               isCredit
                   ? 'Customer Credit'
                   : outstanding > 0
@@ -318,7 +380,8 @@ class _CustomerProfileScreenState
           Container(
             width: 1,
             height: 55,
-            color: Colors.white.withValues(alpha: 0.15),
+            color: Colors.white
+                .withValues(alpha: 0.15),
           ),
           Expanded(
             child: _buildFinancialItem(
@@ -340,9 +403,13 @@ class _CustomerProfileScreenState
     Color amountColor,
   ) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      padding:
+          const EdgeInsets.symmetric(
+        horizontal: 10,
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.center,
+        crossAxisAlignment:
+            CrossAxisAlignment.center,
         children: [
           Text(
             title,
@@ -389,7 +456,8 @@ class _CustomerProfileScreenState
         const SizedBox(width: 10),
         Expanded(
           child: _buildActionButton(
-            icon: Icons.add_shopping_cart_outlined,
+            icon:
+                Icons.add_shopping_cart_outlined,
             label: 'New Sale',
             onTap: () {
               _showComingSoon('New sale');
@@ -413,20 +481,409 @@ class _CustomerProfileScreenState
         side: const BorderSide(
           color: Color(0xFFE2E8F0),
         ),
-        padding: const EdgeInsets.symmetric(
+        padding:
+            const EdgeInsets.symmetric(
           vertical: 14,
         ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius:
+              BorderRadius.circular(9),
         ),
       ),
-      icon: Icon(icon, size: 19),
+      icon: Icon(
+        icon,
+        size: 19,
+      ),
       label: Text(
         label,
         style: const TextStyle(
           fontWeight: FontWeight.w600,
           fontSize: 12,
         ),
+      ),
+    );
+  }
+
+  Widget _buildCustomerSitesSection() {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+          color: const Color(0xFFE2E8F0),
+        ),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: _loadCustomerSites,
+            borderRadius:
+                BorderRadius.circular(9),
+            child: Padding(
+              padding: const EdgeInsets.all(15),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color:
+                          const Color(0xFFFFF7ED),
+                      borderRadius:
+                          BorderRadius.circular(9),
+                    ),
+                    child: const Icon(
+                      Icons.location_on_outlined,
+                      color: secondaryColor,
+                      size: 21,
+                    ),
+                  ),
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          'Customer Sites',
+                          style: TextStyle(
+                            color: primaryColor,
+                            fontSize: 13,
+                            fontWeight:
+                                FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _isSitesLoading
+                              ? 'Loading sites...'
+                              : _customerSites.isEmpty
+                                  ? 'No sites added'
+                                  : '${_customerSites.length} site${_customerSites.length == 1 ? '' : 's'}',
+                          style:
+                              const TextStyle(
+                            color: tertiaryColor,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_isSitesLoading)
+                    const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child:
+                          CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: secondaryColor,
+                      ),
+                    )
+                  else
+                    const Icon(
+                      Icons.refresh,
+                      color: tertiaryColor,
+                      size: 20,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (!_isSitesLoading &&
+              _sitesErrorMessage != null)
+            _buildSitesErrorState(),
+          if (!_isSitesLoading &&
+              _sitesErrorMessage == null &&
+              _customerSites.isNotEmpty)
+            _buildSitesList(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSitesList() {
+    return Column(
+      children: [
+        const Divider(
+          height: 1,
+          color: Color(0xFFE2E8F0),
+        ),
+        ...List.generate(
+          _customerSites.length,
+          (index) {
+            final site = _customerSites[index];
+
+            return _buildSiteItem(site);
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSiteItem(
+    Map<String, dynamic> site,
+  ) {
+    final siteName =
+        site['siteName']?.toString() ??
+            'Unnamed Site';
+
+    final siteCode =
+        site['siteCode']?.toString() ?? '';
+
+    final siteAddress =
+        site['siteAddress']?.toString() ?? '';
+
+    final status =
+        site['status']?.toString() ??
+            'active';
+
+    final contactPerson =
+        site['contactPerson']?.toString() ?? '';
+
+    final contactPhone =
+        site['contactPhone']?.toString() ?? '';
+
+    final isActive =
+        status.toLowerCase() == 'active';
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 15,
+        vertical: 13,
+      ),
+      child: Row(
+        crossAxisAlignment:
+            CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius:
+                  BorderRadius.circular(7),
+            ),
+            child: const Icon(
+              Icons.business_outlined,
+              color: tertiaryColor,
+              size: 18,
+            ),
+          ),
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment:
+                  CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        siteName,
+                        maxLines: 2,
+                        overflow:
+                            TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: primaryColor,
+                          fontSize: 12,
+                          fontWeight:
+                              FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding:
+                          const EdgeInsets
+                              .symmetric(
+                        horizontal: 6,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isActive
+                            ? const Color(
+                                0xFFDCFCE7,
+                              )
+                            : const Color(
+                                0xFFF1F5F9,
+                              ),
+                        borderRadius:
+                            BorderRadius.circular(
+                          4,
+                        ),
+                      ),
+                      child: Text(
+                        status
+                            .toUpperCase(),
+                        style: TextStyle(
+                          color: isActive
+                              ? const Color(
+                                  0xFF166534,
+                                )
+                              : tertiaryColor,
+                          fontSize: 8,
+                          fontWeight:
+                              FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (siteCode.isNotEmpty)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(
+                      top: 3,
+                    ),
+                    child: Text(
+                      siteCode,
+                      style:
+                          const TextStyle(
+                        color: tertiaryColor,
+                        fontSize: 9,
+                        fontWeight:
+                            FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                if (siteAddress.isNotEmpty)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(
+                      top: 5,
+                    ),
+                    child: Row(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons
+                              .location_on_outlined,
+                          color: tertiaryColor,
+                          size: 13,
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Text(
+                            siteAddress,
+                            style:
+                                const TextStyle(
+                              color:
+                                  tertiaryColor,
+                              fontSize: 10,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (contactPerson.isNotEmpty ||
+                    contactPhone.isNotEmpty)
+                  Padding(
+                    padding:
+                        const EdgeInsets.only(
+                      top: 5,
+                    ),
+                    child: Row(
+                      children: [
+                        if (contactPerson
+                            .isNotEmpty)
+                          const Icon(
+                            Icons.person_outline,
+                            color: tertiaryColor,
+                            size: 13,
+                          ),
+                        if (contactPerson
+                            .isNotEmpty)
+                          const SizedBox(width: 4),
+                        if (contactPerson
+                            .isNotEmpty)
+                          Flexible(
+                            child: Text(
+                              contactPerson,
+                              overflow:
+                                  TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(
+                                color:
+                                    tertiaryColor,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                        if (contactPerson
+                                .isNotEmpty &&
+                            contactPhone
+                                .isNotEmpty)
+                          const SizedBox(width: 10),
+                        if (contactPhone.isNotEmpty)
+                          const Icon(
+                            Icons.phone_outlined,
+                            color: tertiaryColor,
+                            size: 13,
+                          ),
+                        if (contactPhone.isNotEmpty)
+                          const SizedBox(width: 4),
+                        if (contactPhone.isNotEmpty)
+                          Flexible(
+                            child: Text(
+                              contactPhone,
+                              overflow:
+                                  TextOverflow.ellipsis,
+                              style:
+                                  const TextStyle(
+                                color:
+                                    tertiaryColor,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSitesErrorState() {
+    return Padding(
+      padding: const EdgeInsets.all(15),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.cloud_off_outlined,
+            color: tertiaryColor,
+            size: 18,
+          ),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(
+              _sitesErrorMessage ??
+                  'Unable to load customer sites.',
+              style: const TextStyle(
+                color: tertiaryColor,
+                fontSize: 10,
+              ),
+            ),
+          ),
+          TextButton(
+            onPressed: _loadCustomerSites,
+            style: TextButton.styleFrom(
+              foregroundColor: secondaryColor,
+            ),
+            child: const Text(
+              'Retry',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -442,11 +899,13 @@ class _CustomerProfileScreenState
       borderRadius: BorderRadius.circular(9),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius:
+            BorderRadius.circular(9),
         child: Container(
           padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(9),
+            borderRadius:
+                BorderRadius.circular(9),
             border: Border.all(
               color: const Color(0xFFE2E8F0),
             ),
@@ -457,8 +916,10 @@ class _CustomerProfileScreenState
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFFF7ED),
-                  borderRadius: BorderRadius.circular(9),
+                  color:
+                      const Color(0xFFFFF7ED),
+                  borderRadius:
+                      BorderRadius.circular(9),
                 ),
                 child: Icon(
                   icon,
@@ -508,7 +969,9 @@ class _CustomerProfileScreenState
       height: 48,
       child: OutlinedButton.icon(
         onPressed: () {
-          _showComingSoon('Edit customer');
+          _showComingSoon(
+            'Edit customer',
+          );
         },
         style: OutlinedButton.styleFrom(
           foregroundColor: primaryColor,
@@ -517,10 +980,14 @@ class _CustomerProfileScreenState
             color: Color(0xFFE2E8F0),
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(9),
+            borderRadius:
+                BorderRadius.circular(9),
           ),
         ),
-        icon: const Icon(Icons.edit_outlined, size: 18),
+        icon: const Icon(
+          Icons.edit_outlined,
+          size: 18,
+        ),
         label: const Text(
           'Edit Customer',
           style: TextStyle(
@@ -537,7 +1004,8 @@ class _CustomerProfileScreenState
     String value,
   ) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment:
+          CrossAxisAlignment.start,
       children: [
         Icon(
           icon,
@@ -573,13 +1041,15 @@ class _CustomerProfileScreenState
 
   Widget _buildTypeBadge(String type) {
     return Container(
-      padding: const EdgeInsets.symmetric(
+      padding:
+          const EdgeInsets.symmetric(
         horizontal: 7,
         vertical: 3,
       ),
       decoration: BoxDecoration(
         color: const Color(0xFFFFF7ED),
-        borderRadius: BorderRadius.circular(5),
+        borderRadius:
+            BorderRadius.circular(5),
       ),
       child: Text(
         type,
@@ -597,7 +1067,8 @@ class _CustomerProfileScreenState
       child: Padding(
         padding: const EdgeInsets.all(24),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisAlignment:
+              MainAxisAlignment.center,
           children: [
             const Icon(
               Icons.cloud_off_outlined,
@@ -615,7 +1086,8 @@ class _CustomerProfileScreenState
             ),
             const SizedBox(height: 8),
             Text(
-              _errorMessage ?? 'Something went wrong.',
+              _errorMessage ??
+                  'Something went wrong.',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: tertiaryColor,
@@ -625,11 +1097,16 @@ class _CustomerProfileScreenState
             const SizedBox(height: 18),
             ElevatedButton.icon(
               onPressed: _loadCustomer,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: secondaryColor,
-                foregroundColor: Colors.white,
+              style:
+                  ElevatedButton.styleFrom(
+                backgroundColor:
+                    secondaryColor,
+                foregroundColor:
+                    Colors.white,
               ),
-              icon: const Icon(Icons.refresh),
+              icon: const Icon(
+                Icons.refresh,
+              ),
               label: const Text('Retry'),
             ),
           ],
@@ -639,9 +1116,12 @@ class _CustomerProfileScreenState
   }
 
   void _showComingSoon(String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
+    ScaffoldMessenger.of(context)
+        .showSnackBar(
       SnackBar(
-        content: Text('$feature will be connected next.'),
+        content: Text(
+          '$feature will be connected next.',
+        ),
       ),
     );
   }
@@ -655,7 +1135,10 @@ class _CustomerProfileScreenState
       return value.toDouble();
     }
 
-    return double.tryParse(value.toString()) ?? 0;
+    return double.tryParse(
+          value.toString(),
+        ) ??
+        0;
   }
 
   String _formatCurrency(double amount) {
