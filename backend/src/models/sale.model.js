@@ -52,7 +52,37 @@ const saleSchema = new mongoose.Schema(
       default: 0,
     },
 
+    taxableAmount: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    cgstAmount: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    sgstAmount: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    igstAmount: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
     taxAmount: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
+    deliveryCharges: {
       type: mongoose.Schema.Types.Decimal128,
       required: true,
       default: 0,

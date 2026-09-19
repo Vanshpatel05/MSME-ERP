@@ -79,18 +79,53 @@ const createSale = async ({
   }
 
   if (
-    saleData.taxAmount === undefined ||
-    saleData.taxAmount === null
-  ) {
-    throw new Error("Sale tax amount is required");
-  }
+  saleData.taxableAmount === undefined ||
+  saleData.taxableAmount === null
+) {
+  throw new Error("Sale taxable amount is required");
+}
 
-  if (
-    saleData.totalAmount === undefined ||
-    saleData.totalAmount === null
-  ) {
-    throw new Error("Sale total amount is required");
-  }
+if (
+  saleData.cgstAmount === undefined ||
+  saleData.cgstAmount === null
+) {
+  throw new Error("Sale CGST amount is required");
+}
+
+if (
+  saleData.sgstAmount === undefined ||
+  saleData.sgstAmount === null
+) {
+  throw new Error("Sale SGST amount is required");
+}
+
+if (
+  saleData.igstAmount === undefined ||
+  saleData.igstAmount === null
+) {
+  throw new Error("Sale IGST amount is required");
+}
+
+if (
+  saleData.taxAmount === undefined ||
+  saleData.taxAmount === null
+) {
+  throw new Error("Sale tax amount is required");
+}
+
+if (
+  saleData.deliveryCharges === undefined ||
+  saleData.deliveryCharges === null
+) {
+  throw new Error("Delivery charges are required");
+}
+
+if (
+  saleData.totalAmount === undefined ||
+  saleData.totalAmount === null
+) {
+  throw new Error("Sale total amount is required");
+}
 
   if (Number(saleData.subtotal) < 0) {
     throw new Error("Sale subtotal cannot be negative");
@@ -100,13 +135,86 @@ const createSale = async ({
     throw new Error("Sale discount cannot be negative");
   }
 
-  if (Number(saleData.taxAmount) < 0) {
-    throw new Error("Sale tax amount cannot be negative");
-  }
+  if (Number(saleData.taxableAmount) < 0) {
+  throw new Error("Sale taxable amount cannot be negative");
+}
 
-  if (Number(saleData.totalAmount) < 0) {
-    throw new Error("Sale total amount cannot be negative");
-  }
+if (Number(saleData.cgstAmount) < 0) {
+  throw new Error("Sale CGST amount cannot be negative");
+}
+
+if (Number(saleData.sgstAmount) < 0) {
+  throw new Error("Sale SGST amount cannot be negative");
+}
+
+if (Number(saleData.igstAmount) < 0) {
+  throw new Error("Sale IGST amount cannot be negative");
+}
+
+if (Number(saleData.taxAmount) < 0) {
+  throw new Error("Sale tax amount cannot be negative");
+}
+
+if (Number(saleData.deliveryCharges) < 0) {
+  throw new Error("Delivery charges cannot be negative");
+}
+
+if (Number(saleData.totalAmount) < 0) {
+  throw new Error("Sale total amount cannot be negative");
+}
+
+const subtotalAmount = Number(saleData.subtotal);
+const discountAmount = Number(saleData.discount);
+const taxableAmount = Number(saleData.taxableAmount);
+
+const cgstAmount = Number(saleData.cgstAmount);
+const sgstAmount = Number(saleData.sgstAmount);
+const igstAmount = Number(saleData.igstAmount);
+
+const taxAmount = Number(saleData.taxAmount);
+const deliveryCharges = Number(saleData.deliveryCharges);
+const totalAmount = Number(saleData.totalAmount);
+
+const expectedTaxableAmount =
+  subtotalAmount - discountAmount;
+
+if (expectedTaxableAmount < 0) {
+  throw new Error(
+    "Discount cannot exceed subtotal"
+  );
+}
+
+if (
+  Math.abs(taxableAmount - expectedTaxableAmount) > 0.01
+) {
+  throw new Error(
+    "Taxable amount does not match subtotal minus discount"
+  );
+}
+
+const expectedTaxAmount =
+  cgstAmount +
+  sgstAmount +
+  igstAmount;
+
+if (Math.abs(taxAmount - expectedTaxAmount) > 0.01) {
+  throw new Error(
+    "Tax amount does not match GST breakdown"
+  );
+}
+
+const expectedTotalAmount =
+  taxableAmount +
+  taxAmount +
+  deliveryCharges;
+
+if (
+  Math.abs(totalAmount - expectedTotalAmount) > 0.01
+) {
+  throw new Error(
+    "Total amount does not match sale calculation"
+  );
+}
 
   // Credit and COD sales require a customer.
   if (

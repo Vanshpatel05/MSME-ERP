@@ -23,6 +23,28 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   static const Color backgroundColor = Color(0xFFF1F5F9);
   static const Color borderColor = Color(0xFFE2E8F0);
 
+void _refreshSaleSummary() {
+  if (!mounted) return;
+
+  setState(() {});
+}
+  // ---------------------------------------------------------------------------
+  // GST & DELIVERY CONTROLLERS
+  // ---------------------------------------------------------------------------
+
+  final TextEditingController _cgstController =
+      TextEditingController(text: '0');
+
+  final TextEditingController _sgstController =
+      TextEditingController(text: '0');
+
+  final TextEditingController _igstController =
+      TextEditingController(text: '0');
+
+  final TextEditingController _deliveryChargesController =
+      TextEditingController(text: '0');
+
+ 
   // ---------------------------------------------------------------------------
   // SERVICES
   // ---------------------------------------------------------------------------
@@ -51,6 +73,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
 
   final TextEditingController _discountController =
       TextEditingController(text: '0');
+  
 
   final TextEditingController _newCustomerNameController =
       TextEditingController();
@@ -150,7 +173,11 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
 
     _customerController.addListener(_onCustomerSearchChanged);
     _productController.addListener(_onProductSearchChanged);
-
+    _discountController.addListener(_refreshSaleSummary);
+    _cgstController.addListener(_refreshSaleSummary);
+    _sgstController.addListener(_refreshSaleSummary);
+    _igstController.addListener(_refreshSaleSummary);
+    _deliveryChargesController.addListener(_refreshSaleSummary);
     _loadCustomers();
     _loadProducts();
   }
@@ -165,6 +192,10 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     _quantityController.dispose();
     _priceController.dispose();
     _discountController.dispose();
+    _cgstController.dispose();
+    _sgstController.dispose();
+    _igstController.dispose();
+    _deliveryChargesController.dispose();
     _newCustomerNameController.dispose();
     _newCustomerPhoneController.dispose();
     _walkInNameController.dispose();
@@ -718,6 +749,10 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                       _buildOrderItemsSection(),
                       const SizedBox(height: 12),
                       _buildDiscountSection(),
+                      const SizedBox(height: 12),
+                      _buildGstSection(),
+                      const SizedBox(height: 12),
+                      _buildDeliveryChargesSection(),
                       const SizedBox(height: 12),
                       _buildSaleSummaryCard(),
                       const SizedBox(height: 12),
@@ -2148,131 +2183,385 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // SALE SUMMARY
-  // ---------------------------------------------------------------------------
+ // ---------------------------------------------------------------------------
+// SALE SUMMARY
+// ---------------------------------------------------------------------------
 
-  double get _subtotal {
-    return _saleItems.fold(
-      0,
-      (sum, item) => sum + item.lineTotal,
-    );
+double get _subtotal {
+  return _saleItems.fold(
+    0,
+    (sum, item) => sum + item.lineTotal,
+  );
+}
+
+double get _discount {
+  final value =
+      double.tryParse(
+        _discountController.text.trim(),
+      ) ??
+      0;
+
+  if (value < 0) return 0;
+
+  if (value > _subtotal) {
+    return _subtotal;
   }
 
-  double get _discount {
-    final value =
-        double.tryParse(
-          _discountController.text.trim(),
-        ) ??
-        0;
+  return value;
+}
 
-    if (value < 0) return 0;
+double get _taxableAmount {
+  final value = _subtotal - _discount;
 
-    if (value > _subtotal) {
-      return _subtotal;
-    }
+  return value < 0 ? 0 : value;
+}
 
-    return value;
-  }
+double get _cgstAmount {
+  final value =
+      double.tryParse(
+        _cgstController.text.trim(),
+      ) ??
+      0;
 
-  double get _grandTotal {
-    final total = _subtotal - _discount;
+  return value < 0 ? 0 : value;
+}
 
-    return total < 0 ? 0 : total;
-  }
+double get _sgstAmount {
+  final value =
+      double.tryParse(
+        _sgstController.text.trim(),
+      ) ??
+      0;
 
-  Widget _buildSaleSummaryCard() {
-    return Container(
-      padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(
-        color: primaryColor,
-        borderRadius: BorderRadius.circular(11),
-      ),
-      child: Column(
-        crossAxisAlignment:
-            CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            'Sale Summary',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
+  return value < 0 ? 0 : value;
+}
+
+double get _igstAmount {
+  final value =
+      double.tryParse(
+        _igstController.text.trim(),
+      ) ??
+      0;
+
+  return value < 0 ? 0 : value;
+}
+
+double get _totalGst {
+  return _cgstAmount +
+      _sgstAmount +
+      _igstAmount;
+}
+
+double get _deliveryCharges {
+  final value =
+      double.tryParse(
+        _deliveryChargesController.text.trim(),
+      ) ??
+      0;
+
+  return value < 0 ? 0 : value;
+}
+
+double get _grandTotal {
+  final total =
+      _taxableAmount +
+      _totalGst +
+      _deliveryCharges;
+
+  return total < 0 ? 0 : total;
+}
+
+
+
+Widget _buildGstSection() {
+  return _sectionCard(
+    child: Column(
+      crossAxisAlignment:
+          CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'GST',
+          style: TextStyle(
+            color: primaryColor,
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Enter the applicable GST amounts for this sale.',
+          style: TextStyle(
+            color: tertiaryColor,
+            fontSize: 11,
+          ),
+        ),
+        const SizedBox(height: 10),
+
+        Row(
+          children: [
+            Expanded(
+              child: _compactField(
+                controller: _cgstController,
+                label: 'CGST',
+                hint: '0',
+                keyboardType:
+                    const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _compactField(
+                controller: _sgstController,
+                label: 'SGST',
+                hint: '0',
+                keyboardType:
+                    const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _compactField(
+                controller: _igstController,
+                label: 'IGST',
+                hint: '0',
+                keyboardType:
+                    const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 10),
+
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(
+            horizontal: 11,
+            vertical: 10,
+          ),
+          decoration: BoxDecoration(
+            color: backgroundColor,
+            borderRadius:
+                BorderRadius.circular(8),
+            border: Border.all(
+              color: borderColor,
             ),
           ),
-          const SizedBox(height: 12),
-          _summaryRow(
-            'Subtotal',
-            _formatCurrency(_subtotal),
-          ),
-          const SizedBox(height: 8),
-          _summaryRow(
-            'Discount',
-            '- ${_formatCurrency(_discount)}',
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: 11,
-            ),
-            child: Divider(
-              color: Colors.white.withOpacity(0.15),
-              height: 1,
-            ),
-          ),
-          Row(
+          child: Row(
             mainAxisAlignment:
                 MainAxisAlignment.spaceBetween,
             children: [
               const Text(
-                'Total Amount',
+                'Total GST',
                 style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
+                  color: tertiaryColor,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               Text(
-                _formatCurrency(_grandTotal),
+                _formatCurrency(_totalGst),
                 style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
+                  color: primaryColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
+}
 
-  Widget _summaryRow(
-    String label,
-    String value,
-  ) {
-    return Row(
-      mainAxisAlignment:
-          MainAxisAlignment.spaceBetween,
+Widget _buildDeliveryChargesSection() {
+  return _sectionCard(
+    child: Column(
+      crossAxisAlignment:
+          CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            color: Colors.white70,
+        const Text(
+          'Delivery Charges',
+          style: TextStyle(
+            color: primaryColor,
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+        const SizedBox(height: 4),
+        const Text(
+          'Add delivery charges if applicable.',
+          style: TextStyle(
+            color: tertiaryColor,
             fontSize: 11,
           ),
         ),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
+        const SizedBox(height: 10),
+        _compactField(
+          controller:
+              _deliveryChargesController,
+          label: 'Delivery Charges',
+          hint: '0',
+          icon: Icons.local_shipping_outlined,
+          keyboardType:
+              const TextInputType.numberWithOptions(
+            decimal: true,
           ),
         ),
       ],
-    );
-  }
+    ),
+  );
+}
 
+Widget _buildSaleSummaryCard() {
+  return Container(
+    padding: const EdgeInsets.all(15),
+    decoration: BoxDecoration(
+      color: primaryColor,
+      borderRadius:
+          BorderRadius.circular(11),
+    ),
+    child: Column(
+      crossAxisAlignment:
+          CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Sale Summary',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+
+        const SizedBox(height: 12),
+
+        _summaryRow(
+          'Subtotal',
+          _formatCurrency(_subtotal),
+        ),
+
+        const SizedBox(height: 8),
+
+        _summaryRow(
+          'Discount',
+          '- ${_formatCurrency(_discount)}',
+        ),
+
+        const SizedBox(height: 8),
+
+        _summaryRow(
+          'Taxable Amount',
+          _formatCurrency(_taxableAmount),
+        ),
+
+        const SizedBox(height: 8),
+
+        _summaryRow(
+          'CGST',
+          _formatCurrency(_cgstAmount),
+        ),
+
+        const SizedBox(height: 8),
+
+        _summaryRow(
+          'SGST',
+          _formatCurrency(_sgstAmount),
+        ),
+
+        const SizedBox(height: 8),
+
+        _summaryRow(
+          'IGST',
+          _formatCurrency(_igstAmount),
+        ),
+
+        const SizedBox(height: 8),
+
+        _summaryRow(
+          'Total GST',
+          _formatCurrency(_totalGst),
+        ),
+
+        const SizedBox(height: 8),
+
+        _summaryRow(
+          'Delivery Charges',
+          _formatCurrency(_deliveryCharges),
+        ),
+
+        Padding(
+          padding:
+              const EdgeInsets.symmetric(
+            vertical: 11,
+          ),
+          child: Divider(
+            color:
+                Colors.white.withOpacity(0.15),
+            height: 1,
+          ),
+        ),
+
+        Row(
+          mainAxisAlignment:
+              MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Grand Total',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            Text(
+              _formatCurrency(_grandTotal),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
+Widget _summaryRow(
+  String label,
+  String value,
+) {
+  return Row(
+    mainAxisAlignment:
+        MainAxisAlignment.spaceBetween,
+    children: [
+      Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white70,
+          fontSize: 11,
+        ),
+      ),
+      Text(
+        value,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ],
+  );
+}
   // ---------------------------------------------------------------------------
   // PAYMENT
   // ---------------------------------------------------------------------------
@@ -2701,7 +2990,12 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           _selectedSaleDate.toIso8601String(),
       'subtotal': _subtotal,
       'discount': discountValue,
-      'taxAmount': 0,
+      'taxableAmount': _taxableAmount,
+      'cgstAmount': _cgstAmount,
+      'sgstAmount': _sgstAmount,
+      'igstAmount': _igstAmount,
+      'taxAmount': _totalGst,
+      'deliveryCharges': _deliveryCharges,
       'totalAmount': _grandTotal,
       'paymentType': _paymentType,
       'invoiceRequired': true,
