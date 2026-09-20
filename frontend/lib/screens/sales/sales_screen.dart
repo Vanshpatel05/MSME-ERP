@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/sale_service.dart';
 import 'create_sale_screen.dart';
+import 'sale_detail_screen.dart';
 
 class SalesScreen extends StatefulWidget {
   const SalesScreen({super.key});
@@ -236,85 +237,111 @@ class _SalesScreenState extends State<SalesScreen> {
 
         final siteId = sale['siteId'];
 
-        return Card(
-          elevation: 0,
-          color: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: ListTile(
-            contentPadding: const EdgeInsets.all(16),
-            leading: Container(
-              width: 46,
-              height: 46,
-              decoration: BoxDecoration(
-                color: const Color(0xFFFFF7ED),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(
-                Icons.receipt_long,
-                color: Color(0xFFF97316),
-              ),
-            ),
-            title: Text(
-              invoiceNumber,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF1E293B),
-              ),
-            ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(customerName),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${_formatDate(sale['saleDate'])} • '
-                    '${paymentType.toUpperCase()}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
-                  if (siteId != null) ...[
-                    const SizedBox(height: 3),
-                    const Text(
-                      'Site-wise sale',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF64748B),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            trailing: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(
-                  _formatAmount(sale['totalAmount']),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF1E293B),
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  paymentStatus.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: _statusColor(paymentStatus),
-                  ),
-                ),
-              ],
-            ),
+        final saleId = sale['_id']?.toString();
+
+return Card(
+  elevation: 0,
+  color: Colors.white,
+  shape: RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(14),
+  ),
+  child: ListTile(
+    contentPadding: const EdgeInsets.all(16),
+
+    onTap: () {
+      if (saleId == null || saleId.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Sale ID is missing.'),
           ),
         );
+        return;
+      }
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SaleDetailScreen(
+            saleId: saleId,
+          ),
+        ),
+      );
+    },
+
+    leading: Container(
+      width: 46,
+      height: 46,
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: const Icon(
+        Icons.receipt_long,
+        color: Color(0xFFF97316),
+      ),
+    ),
+
+    title: Text(
+      invoiceNumber,
+      style: const TextStyle(
+        fontWeight: FontWeight.w700,
+        color: Color(0xFF1E293B),
+      ),
+    ),
+
+    subtitle: Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(customerName),
+          const SizedBox(height: 3),
+          Text(
+            '${_formatDate(sale['saleDate'])} • '
+            '${paymentType.toUpperCase()}',
+            style: const TextStyle(
+              fontSize: 12,
+              color: Color(0xFF64748B),
+            ),
+          ),
+          if (siteId != null) ...[
+            const SizedBox(height: 3),
+            const Text(
+              'Site-wise sale',
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFF64748B),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+
+    trailing: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(
+          _formatAmount(sale['totalAmount']),
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF1E293B),
+          ),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          paymentStatus.toUpperCase(),
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: _statusColor(paymentStatus),
+          ),
+        ),
+      ],
+    ),
+  ),
+);
       },
     );
   }
