@@ -432,31 +432,63 @@ if (
       ? customer.name
       : saleData.customerName;
 
-    const customerPhone = customer
-      ? customer.phone
-      : saleData.customerPhone;
+    const customerPhone =
+  customer?.phone ||
+  saleData.customerPhone ||
+  undefined;
 
     // --------------------------------------------------
     // Generate invoice
     // --------------------------------------------------
 
-    const invoiceNumber =
-      await getNextInvoiceNumber(session);
+   const invoiceNumber =
+  await getNextInvoiceNumber(session);
 
-    const saleResult = await Sale.create(
-      [
-        {
-          ...saleData,
-          invoiceNumber,
-          customerName,
-          customerPhone,
-          createdBy,
-        },
-      ],
-      { session }
-    );
+const saleAmount = Number(
+  saleData.totalAmount.toString()
+);
 
-    const createdSale = saleResult[0];
+const paidAmount = paymentData
+  ? Number(paymentData.amount)
+  : 0;
+
+let paymentStatus;
+
+if (paidAmount === saleAmount) {
+  paymentStatus = "paid";
+} else if (paidAmount > 0) {
+  paymentStatus = "partial";
+} else {
+  paymentStatus = "pending";
+}
+
+console.log(
+  "SALE DATA BEFORE CREATE:",
+  {
+    ...saleData,
+    invoiceNumber,
+    customerName,
+    customerPhone,
+    paymentStatus,
+    createdBy,
+  }
+);
+
+const saleResult = await Sale.create(
+  [
+    {
+      ...saleData,
+      invoiceNumber,
+      customerName,
+      customerPhone,
+      paymentStatus,
+      createdBy,
+    },
+  ],
+  { session }
+);
+
+const createdSale = saleResult[0];
 
     // --------------------------------------------------
     // Create sale items + reduce fulfillment stock
@@ -500,30 +532,22 @@ if (
     // Payment validation
     // --------------------------------------------------
 
-    const saleAmount = Number(
-      createdSale.totalAmount.toString()
+   if (paymentData) {
+  if (paidAmount > saleAmount) {
+    throw new Error(
+      `Payment cannot exceed sale amount of ${saleAmount}`
     );
+  }
 
-    let paidAmount = 0;
-
-    if (paymentData) {
-      paidAmount = Number(paymentData.amount);
-
-      if (paidAmount > saleAmount) {
-        throw new Error(
-          `Payment cannot exceed sale amount of ${saleAmount}`
-        );
-      }
-
-      if (
-        saleData.paymentType === "cash" &&
-        paidAmount !== saleAmount
-      ) {
-        throw new Error(
-          "Cash sale must be fully paid"
-        );
-      }
-    }
+  if (
+    saleData.paymentType === "cash" &&
+    paidAmount !== saleAmount
+  ) {
+    throw new Error(
+      "Cash sale must be fully paid"
+    );
+  }
+}
 
     // --------------------------------------------------
     // Create initial payment
@@ -549,19 +573,11 @@ if (
     // --------------------------------------------------
 
     const outstandingAmount =
-      saleAmount - paidAmount;
+  saleAmount - paidAmount;
 
-    if (outstandingAmount === 0) {
-      createdSale.paymentStatus = "paid";
-    } else if (paidAmount > 0) {
-      createdSale.paymentStatus = "partial";
-    } else {
-      createdSale.paymentStatus = "pending";
-    }
+createdSale.updatedAt = new Date();
 
-    createdSale.updatedAt = new Date();
-
-    await createdSale.save({ session });
+await createdSale.save({ session });
 
     // --------------------------------------------------
     // Customer ledger
@@ -676,11 +692,31 @@ if (
       outstandingAmount,
     };
   } catch (error) {
-    await session.abortTransaction();
-    throw error;
-  } finally {
-    await session.endSession();
-  }
+  console.error("========== SALE CREATE FAILED ==========");
+
+  console.error("ERROR MESSAGE:", error.message);
+
+  console.error("ERROR NAME:", error.name);
+
+  console.error(
+    "ERROR DETAILS:",
+    JSON.stringify(error, null, 2)
+  );
+
+  console.error(
+    "MONGO VALIDATION DETAILS:",
+    JSON.stringify(
+      error.errInfo?.details,
+      null,
+      2
+    )
+  );
+
+  console.error("========================================");
+
+  await session.abortTransaction();
+  throw error;
+}
 };
 
 module.exports = {

@@ -18,45 +18,109 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
   final SaleService _saleService = SaleService();
 
   Map<String, dynamic>? _sale;
+
   List<Map<String, dynamic>> _saleItems = [];
 
+  List<Map<String, dynamic>> _payments = [];
+
   double _paidAmount = 0;
+
   double _outstandingAmount = 0;
 
   bool _isLoading = true;
+
   String? _errorMessage;
+
+  static const Color primaryColor = Color(0xFF1E293B);
+  static const Color secondaryColor = Color(0xFFF97316);
+  static const Color tertiaryColor = Color(0xFF64748B);
+  static const Color backgroundColor = Color(0xFFF1F5F9);
 
   @override
   void initState() {
     super.initState();
     _loadSale();
   }
-Future<void> _loadSale() async {
-  setState(() {
-    _isLoading = true;
-    _errorMessage = null;
-  });
 
-  try {
-    final sale = await _saleService.getSaleById(
-      widget.saleId,
-    );
+  // ===========================================================================
+  // LOAD SALE
+  // ===========================================================================
 
-    if (!mounted) return;
-
+  Future<void> _loadSale() async {
     setState(() {
-      _sale = sale;
-      _isLoading = false;
+      _isLoading = true;
+      _errorMessage = null;
     });
-  } catch (e) {
-    if (!mounted) return;
 
-    setState(() {
-      _isLoading = false;
-      _errorMessage = e.toString();
-    });
+    try {
+      final result = await _saleService.getSaleById(
+        widget.saleId,
+      );
+
+      final saleData = result['sale'];
+
+      if (saleData is! Map) {
+        throw Exception(
+          'Invalid sale data received from server.',
+        );
+      }
+
+      final saleItemsData = result['saleItems'];
+
+      final paymentsData = result['payments'];
+
+      final paidAmountValue = result['paidAmount'];
+
+      final outstandingAmountValue =
+          result['outstandingAmount'];
+
+      if (!mounted) return;
+
+      setState(() {
+        _sale = Map<String, dynamic>.from(saleData);
+
+        _saleItems = saleItemsData is List
+            ? saleItemsData
+                .whereType<Map>()
+                .map(
+                  (item) => Map<String, dynamic>.from(item),
+                )
+                .toList()
+            : [];
+
+        _payments = paymentsData is List
+            ? paymentsData
+                .whereType<Map>()
+                .map(
+                  (payment) =>
+                      Map<String, dynamic>.from(payment),
+                )
+                .toList()
+            : [];
+
+        _paidAmount = _toDouble(
+          paidAmountValue,
+        );
+
+        _outstandingAmount = _toDouble(
+          outstandingAmountValue,
+        );
+
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = e.toString();
+      });
+    }
   }
-}
+
+  // ===========================================================================
+  // VALUE HELPERS
+  // ===========================================================================
 
   double _toDouble(dynamic value) {
     if (value == null) return 0;
@@ -78,9 +142,74 @@ Future<void> _loadSale() async {
   String _text(dynamic value) {
     if (value == null) return '-';
 
+    if (value is Map) {
+      return '-';
+    }
+
     final text = value.toString().trim();
 
     return text.isEmpty ? '-' : text;
+  }
+
+  String _mapString(
+    dynamic value,
+    List<String> keys,
+  ) {
+    if (value is! Map) {
+      return '';
+    }
+
+    for (final key in keys) {
+      final item = value[key];
+
+      if (item == null) continue;
+
+      final text = item.toString().trim();
+
+      if (text.isNotEmpty) {
+        return text;
+      }
+    }
+
+    return '';
+  }
+
+  dynamic _mapValue(
+    dynamic value,
+    List<String> keys,
+  ) {
+    if (value is! Map) {
+      return null;
+    }
+
+    for (final key in keys) {
+      if (value.containsKey(key) &&
+          value[key] != null) {
+        return value[key];
+      }
+    }
+
+    return null;
+  }
+
+  String _objectId(
+    dynamic value,
+  ) {
+    if (value is Map) {
+      return _mapString(
+        value,
+        [
+          '_id',
+          'id',
+        ],
+      );
+    }
+
+    if (value == null) {
+      return '';
+    }
+
+    return value.toString();
   }
 
   String _formatDate(dynamic value) {
@@ -101,27 +230,261 @@ Future<void> _loadSale() async {
         '${date.minute.toString().padLeft(2, '0')}';
   }
 
-  Color _paymentStatusColor(String status) {
+  // ===========================================================================
+  // CUSTOMER HELPERS
+  // ===========================================================================
+
+  String _customerName() {
+    final snapshotName =
+        _text(_sale?['customerName']);
+
+    if (snapshotName != '-') {
+      return snapshotName;
+    }
+
+    final customer =
+        _sale?['customerId'];
+
+    final populatedName = _mapString(
+      customer,
+      [
+        'name',
+        'customerName',
+        'customer_name',
+      ],
+    );
+
+    return populatedName.isNotEmpty
+        ? populatedName
+        : '-';
+  }
+
+  String _customerPhone() {
+    final snapshotPhone =
+        _text(_sale?['customerPhone']);
+
+    if (snapshotPhone != '-') {
+      return snapshotPhone;
+    }
+
+    final customer =
+        _sale?['customerId'];
+
+    final populatedPhone = _mapString(
+      customer,
+      [
+        'phone',
+        'mobile',
+        'phoneNumber',
+        'contactPhone',
+      ],
+    );
+
+    return populatedPhone.isNotEmpty
+        ? populatedPhone
+        : 'Not provided';
+  }
+
+  String _customerCode() {
+    final customer =
+        _sale?['customerId'];
+
+    final code = _mapString(
+      customer,
+      [
+        'customerCode',
+        'code',
+      ],
+    );
+
+    return code.isNotEmpty ? code : '-';
+  }
+
+  // ===========================================================================
+  // BRANCH HELPERS
+  // ===========================================================================
+
+  String _branchDisplay(
+    dynamic branch,
+  ) {
+    if (branch is Map) {
+      final code = _mapString(
+        branch,
+        [
+          'code',
+          'branchCode',
+        ],
+      );
+
+      final name = _mapString(
+        branch,
+        [
+          'name',
+          'branchName',
+        ],
+      );
+
+      final location = _mapString(
+        branch,
+        [
+          'location',
+          'address',
+        ],
+      );
+
+      if (code.isNotEmpty && location.isNotEmpty) {
+        return '$code • $location';
+      }
+
+      if (code.isNotEmpty && name.isNotEmpty) {
+        return '$code • $name';
+      }
+
+      if (name.isNotEmpty && location.isNotEmpty) {
+        return '$name • $location';
+      }
+
+      if (name.isNotEmpty) {
+        return name;
+      }
+
+      if (code.isNotEmpty) {
+        return code;
+      }
+
+      if (location.isNotEmpty) {
+        return location;
+      }
+    }
+
+    final id = _objectId(branch);
+
+    return id.isEmpty ? '-' : id;
+  }
+
+  String _branchAddress(
+    dynamic branch,
+  ) {
+    if (branch is! Map) {
+      return '';
+    }
+
+    return _mapString(
+      branch,
+      [
+        'address',
+        'branchAddress',
+        'location',
+      ],
+    );
+  }
+
+  // ===========================================================================
+  // PRODUCT HELPERS
+  // ===========================================================================
+
+  String _productName(
+    Map<String, dynamic> item,
+  ) {
+    final directName = _text(
+      item['productName'],
+    );
+
+    if (directName != '-') {
+      return directName;
+    }
+
+    final product = item['productId'];
+
+    final populatedName = _mapString(
+      product,
+      [
+        'name',
+        'productName',
+        'product_name',
+      ],
+    );
+
+    return populatedName.isNotEmpty
+        ? populatedName
+        : 'Product';
+  }
+
+  String _productCode(
+    Map<String, dynamic> item,
+  ) {
+    final product = item['productId'];
+
+    final code = _mapString(
+      product,
+      [
+        'productCode',
+        'code',
+        'sku',
+      ],
+    );
+
+    return code;
+  }
+
+  String _productUnit(
+    Map<String, dynamic> item,
+  ) {
+    final directUnit = _text(
+      item['unit'],
+    );
+
+    if (directUnit != '-') {
+      return directUnit;
+    }
+
+    final product = item['productId'];
+
+    final populatedUnit = _mapString(
+      product,
+      [
+        'unit',
+        'unitName',
+      ],
+    );
+
+    return populatedUnit.isNotEmpty
+        ? populatedUnit
+        : '-';
+  }
+
+  // ===========================================================================
+  // PAYMENT STATUS
+  // ===========================================================================
+
+  Color _paymentStatusColor(
+    String status,
+  ) {
     switch (status.toLowerCase()) {
       case 'paid':
         return Colors.green;
+
       case 'partial':
         return Colors.orange;
+
       case 'pending':
         return Colors.red;
+
       default:
         return Colors.blueGrey;
     }
   }
 
+  // ===========================================================================
+  // BUILD
+  // ===========================================================================
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor:
-          const Color(0xFFF1F5F9),
+      backgroundColor: backgroundColor,
       appBar: AppBar(
-        backgroundColor:
-            const Color(0xFF1E293B),
+        backgroundColor: primaryColor,
         foregroundColor: Colors.white,
         title: const Text(
           'Invoice',
@@ -132,7 +495,9 @@ Future<void> _loadSale() async {
         actions: [
           IconButton(
             onPressed: _loadSale,
-            icon: const Icon(Icons.refresh),
+            icon: const Icon(
+              Icons.refresh,
+            ),
           ),
         ],
       ),
@@ -175,7 +540,9 @@ Future<void> _loadSale() async {
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: _loadSale,
-                child: const Text('Retry'),
+                child: const Text(
+                  'Retry',
+                ),
               ),
             ],
           ),
@@ -185,7 +552,9 @@ Future<void> _loadSale() async {
 
     if (_sale == null) {
       return const Center(
-        child: Text('Sale not found.'),
+        child: Text(
+          'Sale not found.',
+        ),
       );
     }
 
@@ -211,6 +580,10 @@ Future<void> _loadSale() async {
     );
   }
 
+  // ===========================================================================
+  // INVOICE HEADER
+  // ===========================================================================
+
   Widget _buildInvoiceHeader() {
     final invoiceNumber =
         _text(_sale!['invoiceNumber']);
@@ -218,55 +591,37 @@ Future<void> _loadSale() async {
     final saleDate =
         _formatDate(_sale!['saleDate']);
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(
-              alpha: 0.05,
-            ),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
+    return _sectionCard(
+      title: 'DIPIKA CEMENT DEPO',
+      icon: Icons.receipt_long_outlined,
       child: Column(
         children: [
-          const Text(
-            'DIPIKA CEMENT DEPO',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w800,
-              color: Color(0xFF1E293B),
-            ),
-          ),
-          const SizedBox(height: 4),
           const Text(
             'INVOICE',
             style: TextStyle(
               fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF64748B),
+              fontWeight: FontWeight.w700,
+              color: tertiaryColor,
               letterSpacing: 1.2,
             ),
           ),
-          const Divider(height: 24),
+          const SizedBox(height: 16),
+          const Divider(),
+          const SizedBox(height: 12),
           Row(
-            mainAxisAlignment:
-                MainAxisAlignment.spaceBetween,
             children: [
-              _infoColumn(
-                'Invoice No.',
-                invoiceNumber,
+              Expanded(
+                child: _infoColumn(
+                  'Invoice No.',
+                  invoiceNumber,
+                ),
               ),
-              _infoColumn(
-                'Date',
-                saleDate,
-                alignEnd: true,
+              Expanded(
+                child: _infoColumn(
+                  'Date',
+                  saleDate,
+                  alignEnd: true,
+                ),
               ),
             ],
           ),
@@ -289,22 +644,45 @@ Future<void> _loadSale() async {
           label,
           style: const TextStyle(
             fontSize: 12,
-            color: Color(0xFF64748B),
+            color: tertiaryColor,
           ),
         ),
         const SizedBox(height: 4),
         Text(
           value,
+          textAlign:
+              alignEnd ? TextAlign.end : TextAlign.start,
           style: const TextStyle(
             fontWeight: FontWeight.w700,
-            color: Color(0xFF1E293B),
+            color: primaryColor,
           ),
         ),
       ],
     );
   }
 
+  // ===========================================================================
+  // CUSTOMER
+  // ===========================================================================
+
   Widget _buildCustomerCard() {
+    final customer =
+        _sale!['customerId'];
+
+    final customerId =
+        _objectId(customer);
+
+    final site =
+        _sale!['siteId'];
+
+    final siteName = _mapString(
+      site,
+      [
+        'siteName',
+        'name',
+      ],
+    );
+
     return _sectionCard(
       title: 'Customer',
       icon: Icons.person_outline,
@@ -312,26 +690,46 @@ Future<void> _loadSale() async {
         children: [
           _detailRow(
             'Name',
-            _text(_sale!['customerName']),
+            _customerName(),
           ),
           _detailRow(
             'Phone',
-            _text(_sale!['customerPhone']),
+            _customerPhone(),
           ),
-          _detailRow(
-            'Customer ID',
-            _text(_sale!['customerId']),
-          ),
-          _detailRow(
-            'Site ID',
-            _text(_sale!['siteId']),
-          ),
+          if (_customerCode() != '-')
+            _detailRow(
+              'Customer Code',
+              _customerCode(),
+            ),
+          if (customerId.isNotEmpty)
+            _detailRow(
+              'Customer ID',
+              customerId,
+            ),
+          if (siteName.isNotEmpty)
+            _detailRow(
+              'Site',
+              siteName,
+            ),
         ],
       ),
     );
   }
 
+  // ===========================================================================
+  // BRANCH
+  // ===========================================================================
+
   Widget _buildBranchCard() {
+    final sellingBranch =
+        _sale!['sellingBranchId'];
+
+    final fulfillmentBranch =
+        _sale!['fulfillmentBranchId'];
+
+    final notes =
+        _text(_sale!['notes']);
+
     return _sectionCard(
       title: 'Branch Details',
       icon: Icons.store_outlined,
@@ -339,16 +737,43 @@ Future<void> _loadSale() async {
         children: [
           _detailRow(
             'Selling Branch',
-            _text(_sale!['sellingBranchId']),
+            _branchDisplay(
+              sellingBranch,
+            ),
           ),
+          if (_branchAddress(sellingBranch).isNotEmpty)
+            _detailRow(
+              'Selling Address',
+              _branchAddress(
+                sellingBranch,
+              ),
+            ),
           _detailRow(
             'Fulfillment Branch',
-            _text(_sale!['fulfillmentBranchId']),
+            _branchDisplay(
+              fulfillmentBranch,
+            ),
           ),
+          if (_branchAddress(fulfillmentBranch).isNotEmpty)
+            _detailRow(
+              'Delivery Address',
+              _branchAddress(
+                fulfillmentBranch,
+              ),
+            ),
+          if (notes != '-')
+            _detailRow(
+              'Sale Notes',
+              notes,
+            ),
         ],
       ),
     );
   }
+
+  // ===========================================================================
+  // PRODUCTS
+  // ===========================================================================
 
   Widget _buildItemsCard() {
     return _sectionCard(
@@ -371,7 +796,9 @@ Future<void> _loadSale() async {
                     i + 1,
                   ),
                   if (i != _saleItems.length - 1)
-                    const Divider(height: 20),
+                    const Divider(
+                      height: 24,
+                    ),
                 ],
               ],
             ),
@@ -382,6 +809,24 @@ Future<void> _loadSale() async {
     Map<String, dynamic> item,
     int index,
   ) {
+    final productName =
+        _productName(item);
+
+    final productCode =
+        _productCode(item);
+
+    final unit =
+        _productUnit(item);
+
+    final quantity =
+        _toDouble(item['quantity']);
+
+    final sellingPrice =
+        _toDouble(item['sellingPrice']);
+
+    final lineTotal =
+        _toDouble(item['lineTotal']);
+
     return Row(
       crossAxisAlignment:
           CrossAxisAlignment.start,
@@ -391,15 +836,16 @@ Future<void> _loadSale() async {
           height: 30,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: const Color(0xFFF97316)
-                .withValues(alpha: 0.1),
+            color: secondaryColor.withValues(
+              alpha: 0.1,
+            ),
             borderRadius:
                 BorderRadius.circular(8),
           ),
           child: Text(
             '$index',
             style: const TextStyle(
-              color: Color(0xFFF97316),
+              color: secondaryColor,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -411,22 +857,29 @@ Future<void> _loadSale() async {
                 CrossAxisAlignment.start,
             children: [
               Text(
-                _text(item['productName']) != '-'
-                    ? _text(item['productName'])
-                    : 'Product',
+                productName,
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
-                  color: Color(0xFF1E293B),
+                  color: primaryColor,
                 ),
               ),
-              const SizedBox(height: 4),
+              if (productCode.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  productCode,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: tertiaryColor,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 5),
               Text(
-                '${_text(item['quantity'])} '
-                '${_text(item['unit'])} × '
-                '${_money(item['sellingPrice'])}',
+                '${_formatQuantity(quantity)} '
+                '$unit × ${_money(sellingPrice)}',
                 style: const TextStyle(
                   fontSize: 13,
-                  color: Color(0xFF64748B),
+                  color: tertiaryColor,
                 ),
               ),
             ],
@@ -434,19 +887,33 @@ Future<void> _loadSale() async {
         ),
         const SizedBox(width: 12),
         Text(
-          _money(item['lineTotal']),
+          _money(lineTotal),
           style: const TextStyle(
             fontWeight: FontWeight.w700,
-            color: Color(0xFF1E293B),
+            color: primaryColor,
           ),
         ),
       ],
     );
   }
 
+  String _formatQuantity(
+    double value,
+  ) {
+    if (value == value.roundToDouble()) {
+      return value.toInt().toString();
+    }
+
+    return value.toStringAsFixed(2);
+  }
+
+  // ===========================================================================
+  // BILL SUMMARY
+  // ===========================================================================
+
   Widget _buildSummaryCard() {
     return _sectionCard(
-      title: 'Sale Summary',
+      title: 'Bill Summary',
       icon: Icons.receipt_long_outlined,
       child: Column(
         children: [
@@ -482,7 +949,9 @@ Future<void> _loadSale() async {
             'Delivery Charges',
             _money(_sale!['deliveryCharges']),
           ),
-          const Divider(height: 24),
+          const Divider(
+            height: 24,
+          ),
           _amountRow(
             'Grand Total',
             _money(_sale!['totalAmount']),
@@ -492,6 +961,10 @@ Future<void> _loadSale() async {
       ),
     );
   }
+
+  // ===========================================================================
+  // PAYMENT
+  // ===========================================================================
 
   Widget _buildPaymentCard() {
     final paymentType =
@@ -519,7 +992,7 @@ Future<void> _loadSale() async {
               const Text(
                 'Status',
                 style: TextStyle(
-                  color: Color(0xFF64748B),
+                  color: tertiaryColor,
                 ),
               ),
               Container(
@@ -560,6 +1033,10 @@ Future<void> _loadSale() async {
     );
   }
 
+  // ===========================================================================
+  // COMMON UI
+  // ===========================================================================
+
   Widget _sectionCard({
     required String title,
     required IconData icon,
@@ -569,7 +1046,8 @@ Future<void> _loadSale() async {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius:
+            BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(
@@ -589,15 +1067,17 @@ Future<void> _loadSale() async {
               Icon(
                 icon,
                 size: 20,
-                color: const Color(0xFFF97316),
+                color: secondaryColor,
               ),
               const SizedBox(width: 8),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  color: Color(0xFF1E293B),
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: primaryColor,
+                  ),
                 ),
               ),
             ],
@@ -624,7 +1104,7 @@ Future<void> _loadSale() async {
             child: Text(
               label,
               style: const TextStyle(
-                color: Color(0xFF64748B),
+                color: tertiaryColor,
               ),
             ),
           ),
@@ -635,7 +1115,7 @@ Future<void> _loadSale() async {
               textAlign: TextAlign.end,
               style: const TextStyle(
                 fontWeight: FontWeight.w600,
-                color: Color(0xFF1E293B),
+                color: primaryColor,
               ),
             ),
           ),
@@ -659,21 +1139,23 @@ Future<void> _loadSale() async {
           Text(
             label,
             style: TextStyle(
-              fontSize: isTotal ? 16 : 14,
+              fontSize:
+                  isTotal ? 16 : 14,
               fontWeight: isTotal
                   ? FontWeight.w800
                   : FontWeight.w500,
-              color: const Color(0xFF64748B),
+              color: tertiaryColor,
             ),
           ),
           Text(
             value,
             style: TextStyle(
-              fontSize: isTotal ? 18 : 14,
+              fontSize:
+                  isTotal ? 18 : 14,
               fontWeight: FontWeight.w800,
               color: isTotal
-                  ? const Color(0xFFF97316)
-                  : const Color(0xFF1E293B),
+                  ? secondaryColor
+                  : primaryColor,
             ),
           ),
         ],

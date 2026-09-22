@@ -95,7 +95,7 @@ void _refreshSaleSummary() {
   List<Map<String, dynamic>> _products = [];
   List<Map<String, dynamic>> _customerSites = [];
 
-  List<_SaleItem> _saleItems = [];
+  final List<_SaleItem> _saleItems = [];
 
   // ---------------------------------------------------------------------------
   // CUSTOMER STATE
@@ -108,7 +108,7 @@ void _refreshSaleSummary() {
   bool _isNewCustomer = false;
   bool _isWalkIn = false;
 
-  String _customerFilter = 'ALL';
+  final String _customerFilter = 'ALL';
 
   bool _showCustomerSuggestions = false;
 
@@ -1360,7 +1360,7 @@ void _refreshSaleSummary() {
           )
         else
           DropdownButtonFormField<String>(
-            value: _selectedSite == null
+            initialValue: _selectedSite == null
                 ? null
                 : _siteId(_selectedSite!),
             decoration: _inputDecoration(
@@ -1459,7 +1459,7 @@ void _refreshSaleSummary() {
     required ValueChanged<String?> onChanged,
   }) {
     return DropdownButtonFormField<String>(
-      value: value,
+      initialValue: value,
       decoration: _inputDecoration(
         label: label,
         prefixIcon: Icons.store_outlined,
@@ -2504,7 +2504,7 @@ Widget _buildSaleSummaryCard() {
           ),
           child: Divider(
             color:
-                Colors.white.withOpacity(0.15),
+                Colors.white.withValues(alpha: 0.15),
             height: 1,
           ),
         ),
@@ -3358,12 +3358,12 @@ Widget _summaryRow(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: warning
-            ? Colors.orange.withOpacity(0.08)
+            ? Colors.orange.withValues(alpha: 0.08)
             : backgroundColor,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: warning
-              ? Colors.orange.withOpacity(0.2)
+              ? Colors.orange.withValues(alpha: 0.2)
               : borderColor,
         ),
       ),

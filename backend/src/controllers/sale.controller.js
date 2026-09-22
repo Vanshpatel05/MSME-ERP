@@ -1,6 +1,8 @@
 const mongoose = require("mongoose");
 
 const Sale = require("../models/sale.model");
+const SaleItem = require("../models/saleItem.model");
+const Payment = require("../models/payment.model");
 
 const {
   createSale,
@@ -20,10 +22,11 @@ const isValidObjectId = (value) => {
 
 const getSales = async (req, res, next) => {
   try {
-    const sales = await Sale.find().sort({
-      saleDate: -1,
-      createdAt: -1,
-    });
+    const sales = await Sale.find()
+      .sort({
+        saleDate: -1,
+        createdAt: -1,
+      });
 
     return res.status(200).json({
       success: true,
@@ -49,7 +52,16 @@ const getSaleById = async (req, res, next) => {
       });
     }
 
-    const sale = await Sale.findById(saleId);
+    // ------------------------------------------------
+    // Sale
+    // ------------------------------------------------
+
+    const sale = await Sale.findById(saleId)
+      .populate("customerId")
+      .populate("sellingBranchId")
+      .populate("fulfillmentBranchId")
+      .populate("siteId")
+      .lean();
 
     if (!sale) {
       return res.status(404).json({
@@ -58,9 +70,73 @@ const getSaleById = async (req, res, next) => {
       });
     }
 
+    // ------------------------------------------------
+    // Sale Items
+    // ------------------------------------------------
+
+    const saleItems = await SaleItem.find({
+      saleId: saleId,
+    })
+      .populate("productId")
+      .sort({
+        createdAt: 1,
+      })
+      .lean();
+
+    // ------------------------------------------------
+    // Payments
+    // ------------------------------------------------
+
+    const payments = await Payment.find({
+      saleId: saleId,
+    })
+      .populate("branchId")
+      .sort({
+        paymentDate: 1,
+        createdAt: 1,
+      })
+      .lean();
+
+    // ------------------------------------------------
+    // Calculate Paid Amount
+    // ------------------------------------------------
+
+    const paidAmount = payments.reduce(
+      (total, payment) => {
+        return (
+          total +
+          Number(payment.amount || 0)
+        );
+      },
+      0
+    );
+
+    // ------------------------------------------------
+    // Calculate Outstanding
+    // ------------------------------------------------
+
+    const totalAmount = Number(
+      sale.totalAmount?.toString() || 0
+    );
+
+    const outstandingAmount = Math.max(
+      0,
+      totalAmount - paidAmount
+    );
+
+    // ------------------------------------------------
+    // Complete Invoice Response
+    // ------------------------------------------------
+
     return res.status(200).json({
       success: true,
-      data: sale,
+      data: {
+        sale,
+        saleItems,
+        payments,
+        paidAmount,
+        outstandingAmount,
+      },
     });
   } catch (error) {
     next(error);
@@ -157,8 +233,6 @@ const searchSales = async (req, res, next) => {
 
     const searchText = String(query).trim();
 
-    // Escape regex special characters so user
-    // input is treated as plain text.
     const escapedSearchText = searchText.replace(
       /[.*+?^${}()|[\]\\]/g,
       "\\$&"
@@ -201,20 +275,6 @@ const searchSales = async (req, res, next) => {
 
 // --------------------------------------------------
 // Create Sale
-// --------------------------------------------------
-//
-// createdBy MUST come from the authenticated JWT.
-//
-// The service is responsible for the complete
-// business transaction:
-// - sale
-// - sale items
-// - inventory
-// - order
-// - order items
-// - payment
-// - customer ledger
-// - daily book
 // --------------------------------------------------
 
 const createSaleController = async (
