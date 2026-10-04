@@ -11,7 +11,7 @@ gap_closure: false
 # Plan 1.4: Responsive Polish, Overflow Resolution & Verification
 
 ## Objective
-Eliminate all UI overflow errors across mobile, tablet, and desktop viewports, resolve all Flutter static analysis warnings/lints, and verify end-to-end functionality across all 17 ERP modules and both branches (DCD-01 and DCD-02) with automated and empirical evidence.
+Eliminate all UI overflow errors across mobile, tablet, and desktop viewports, resolve all Flutter static analysis warnings/lints, and verify end-to-end functionality across all 17 ERP modules and both branches (DCD-01 and DCD-02) with automated and empirical evidence, ensuring zero deviation from DCD business rules.
 
 ## Context
 - .gsd/SPEC.md
@@ -22,6 +22,7 @@ Eliminate all UI overflow errors across mobile, tablet, and desktop viewports, r
 - `frontend/lib/screens/customers/customer_detail_screen.dart`
 - `frontend/lib/screens/products/product_list_screen.dart`
 - `frontend/lib/screens/operations/stock_transfers_screen.dart`
+- `frontend/lib/models/stock_transfer_model.dart`
 - `frontend/test/responsive_layout_test.dart`
 - `frontend/test/models_test.dart`
 - `frontend/test/core_utils_test.dart`
@@ -68,18 +69,22 @@ Eliminate all UI overflow errors across mobile, tablet, and desktop viewports, r
   </files>
   <action>
     1. Regression Testing:
-       - Run all 17 existing tests in `core_utils_test.dart`, `models_test.dart`, and `responsive_layout_test.dart`.
+       - Run all existing tests in `core_utils_test.dart`, `models_test.dart`, and `responsive_layout_test.dart`.
     2. New Empirical Verification Tests:
-       - Add tests in `models_test.dart` asserting deduplication of customer lists by ID, preservation of decimal quantities and selling prices in `ProductModel` and `SaleModel`.
-       - Add widget tests in `responsive_layout_test.dart` verifying mobile drawer and desktop sidebar navigation rendering for all 17 modules at 360x640, 768x1024, and 1440x900 viewport resolutions.
-    3. Branch Switching Verification:
+       - In `models_test.dart`:
+         * Test customer deduplication by unique ID.
+         * Test `StockTransferModel.fromJson` parsing status (`pending`, `completed`).
+         * Test `SaleModel` & `ProductModel` Decimal128 parsing and preservation.
+       - In `responsive_layout_test.dart`:
+         * Verify mobile drawer and desktop sidebar navigation rendering for all 17 modules at 360x640, 768x1024, and 1440x900 viewport resolutions.
+    3. Branch Switching & Flow Verification:
        - Test branch provider toggling between `DCD-01` and `DCD-02` ensuring isolated state handling.
   </action>
   <verify>
     flutter test
   </verify>
   <done>
-    100% of Flutter tests pass, confirming responsive layout integrity, model serialization, customer deduplication, and branch isolation.
+    100% of Flutter tests pass, confirming responsive layout integrity, model serialization, customer deduplication, stock transfer status handling, and branch isolation.
   </done>
 </task>
 
@@ -88,6 +93,7 @@ After all tasks complete, verify:
 - [ ] `flutter analyze` runs with zero warnings or errors.
 - [ ] `flutter test` executes all test suites successfully.
 - [ ] Responsive navigation verified across phone, tablet, and desktop dimensions.
+- [ ] Stock transfer model and tests reflect pending/completed acceptance lifecycle.
 
 ## Success Criteria
 - [ ] All tasks verified passing.

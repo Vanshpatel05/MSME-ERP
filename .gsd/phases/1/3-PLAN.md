@@ -10,96 +10,110 @@ gap_closure: false
 # Plan 1.3: Core Module Workflows & Backend Consistency
 
 ## Objective
-Complete and stabilize end-to-end operational workflows across all remaining business modules using existing backend capabilities: Orders & Deliveries, Sales Returns, Receive Payment, Expenses, Labour, Daily Books, and Multi-Branch Logistics (Stock Receipts & Transfers). Ensure backend-authoritative values are consistently reflected across both branches `DCD-01` and `DCD-02`.
+Complete and stabilize end-to-end operational workflows across core business modules adhering strictly to DCD's existing business rules:
+1. **Orders & Deliveries**: Follow the existing DCD model where a Sale creates the Order/Delivery tracking workflow. Do not introduce an independent Order -> Sale creation. Provide delivery tracking, address verification, and delivery completion (`/orders/:id/deliver`).
+2. **Stock Transfer Acceptance Lifecycle**: Document the backend contract gap (previously an immediate dual-stock move without status) and implement the smallest necessary backend change: add `status` (`pending`, `completed`), decrease source branch stock on dispatch, and introduce an accept endpoint (`POST /api/stock-transfers/:id/accept`) for the destination branch to receive stock.
+3. **Daily Books**: Preserve branch-specific tracking for `DCD-01` and `DCD-02` by displaying backend-authoritative daily book metrics without introducing unrequested reconciliation, manager sign-off, or audit workflows.
+4. **Payment & Expense Notes**: Verify existing backend contracts; payment already supports `referenceNumber` and `notes`. Add optional `notes` to `Expense` model and service.
 
 ## Context
 - .gsd/SPEC.md
 - .gsd/DECISIONS.md
 - .gsd/ARCHITECTURE.md
 - `docs/frontend-first-pass-backend-gaps.md`
-- `frontend/lib/screens/orders/orders_screen.dart`
-- `frontend/lib/screens/sales/sales_return_screen.dart`
-- `frontend/lib/screens/operations/daily_books_screen.dart`
-- `frontend/lib/screens/operations/expenses_screen.dart`
-- `frontend/lib/screens/operations/labour_screen.dart`
-- `frontend/lib/screens/operations/stock_transfers_screen.dart`
-- `frontend/lib/screens/operations/stock_receipts_screen.dart`
+- `backend/src/models/order.model.js`
+- `backend/src/services/order.service.js`
+- `backend/src/models/stockTransfer.model.js`
+- `backend/src/services/stockTransfer.service.js`
+- `backend/src/controllers/stockTransfer.controller.js`
+- `backend/src/routes/stockTransfer.routes.js`
 - `backend/src/models/payment.model.js`
 - `backend/src/services/payment.service.js`
 - `backend/src/models/expense.model.js`
+- `backend/src/services/expense.service.js`
+- `frontend/lib/screens/orders/orders_screen.dart`
+- `frontend/lib/screens/sales/sales_return_screen.dart`
+- `frontend/lib/screens/operations/stock_transfers_screen.dart`
+- `frontend/lib/screens/operations/daily_books_screen.dart`
+- `frontend/lib/screens/operations/expenses_screen.dart`
+- `frontend/lib/screens/customers/receive_payment_screen.dart`
 
 ## Tasks
 
 <task type="auto">
-  <name>Complete Orders & Delivery, Sales Returns, and Payment Persistence Workflows</name>
+  <name>Align Orders Delivery Lifecycle & Implement Real Backend Stock Transfer Acceptance</name>
   <files>
+    backend/src/models/stockTransfer.model.js
+    backend/src/services/stockTransfer.service.js
+    backend/src/controllers/stockTransfer.controller.js
+    backend/src/routes/stockTransfer.routes.js
     frontend/lib/screens/orders/orders_screen.dart
+    frontend/lib/screens/operations/stock_transfers_screen.dart
     frontend/lib/screens/sales/sales_return_screen.dart
-    backend/src/models/payment.model.js
-    backend/src/services/payment.service.js
-    frontend/lib/screens/customers/receive_payment_screen.dart
   </files>
   <action>
-    1. Orders & Deliveries:
-       - Ensure `orders_screen.dart` supports filtering by branch (`DCD-01` / `DCD-02`), viewing order items, and executing delivery transition to sale via `POST /api/orders/:id/deliver`.
-       - Update order status chip transitions (Pending -> In Progress -> Delivered).
-    2. Sales Returns:
-       - In `sales_return_screen.dart`: query `GET /api/sales-returns/sale/:saleId/returnable` to populate original invoice line items and maximum allowable return quantities.
-       - Allow cashier to input return quantities, calculate refund/credit, and submit to `POST /api/sales-returns`.
-    3. Payment Contract & Persistence:
-       - Update `backend/src/models/payment.model.js` and `backend/src/services/payment.service.js` so that `referenceNumber` and `notes` passed from the controller are persisted onto the Payment document.
-       - Ensure `receive_payment_screen.dart` records customer payments against the ledger with reference numbers, notes, and payment mode (Cash, UPI, Bank).
-    AVOID: Altering the core payment schema types or bypassing the transaction session.
-    USE: Existing Mongoose session and existing `createPayment` service functions.
+    1. Orders & Deliveries Lifecycle (Existing DCD Model):
+       - Respect the existing rule: Sales create Orders when delivery is required (`Order.saleId` is required).
+       - In `orders_screen.dart`: display orders created from sales, showing delivery address, delivery charges, customer, linked invoice number, and status (`pending`, `in_progress`, `delivered`).
+       - Provide order status updating (`PATCH /api/orders/:id/status`) and delivery completion (`PATCH /api/orders/:id/deliver`).
+       - AVOID: Introducing any Order -> Sale creation button or creating duplicate sales.
+    2. Stock Transfer Acceptance Lifecycle (Smallest Necessary Backend Change):
+       - In `backend/src/models/stockTransfer.model.js`: add `status: { type: String, enum: ['pending', 'completed', 'cancelled'], default: 'pending', required: true }`, plus `acceptedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }` and `acceptedAt: Date`.
+       - In `backend/src/services/stockTransfer.service.js`:
+         * `createStockTransfer`: decrease stock from source branch, set `status: 'pending'`, but do NOT increase destination stock yet.
+         * Add `acceptStockTransfer({ transferId, acceptedBy })`: verify transfer is in `'pending'` status, increase stock in destination branch (`toBranchId`) for all transfer items, and set `status: 'completed'`.
+       - In `backend/src/controllers/stockTransfer.controller.js` and `backend/src/routes/stockTransfer.routes.js`: add `POST /:id/accept`.
+       - In `stock_transfers_screen.dart`: display transfer status (`Pending` vs `Completed`). When viewing an incoming transfer at destination branch, provide an "Accept Stock" action that triggers `/api/stock-transfers/:id/accept`.
+       - AVOID: Faking acceptance in Flutter without backend stock adjustment.
+    3. Sales Returns:
+       - In `sales_return_screen.dart`: query `GET /api/sales-returns/sale/:saleId/returnable` for authoritative returnable quantities and post verified returns via `POST /api/sales-returns`.
   </action>
   <verify>
-    node -e "const p = require('./backend/src/models/payment.model'); console.log('Payment schema verified');"
+    node -e "const st = require('./backend/src/models/stockTransfer.model'); console.log('StockTransfer schema valid');"
   </verify>
   <done>
-    Orders can be delivered, sales returns query returnable limits and post cleanly, and payments persist reference numbers and notes.
+    Orders follow Sale-originating delivery tracking, stock transfers require destination branch acceptance with atomic stock adjustments, and sales returns enforce returnable bounds.
   </done>
 </task>
 
 <task type="auto">
-  <name>Complete Daily Books, Labour, Expenses, and Multi-Branch Logistics Workflows</name>
+  <name>Preserve Authoritative Daily Books & Enable Expense Notes Persistence</name>
   <files>
+    backend/src/models/expense.model.js
+    backend/src/services/expense.service.js
+    backend/src/controllers/expense.controller.js
     frontend/lib/screens/operations/daily_books_screen.dart
     frontend/lib/screens/operations/expenses_screen.dart
-    frontend/lib/screens/operations/labour_screen.dart
-    frontend/lib/screens/operations/stock_transfers_screen.dart
-    frontend/lib/screens/operations/stock_receipts_screen.dart
-    backend/src/models/expense.model.js
+    frontend/lib/screens/customers/receive_payment_screen.dart
   </files>
   <action>
-    1. Daily Books Reconciliations:
-       - Ensure `daily_books_screen.dart` strictly filters by active branch (`DCD-01` vs `DCD-02`).
-       - Display backend-authoritative opening balance, cash sales, collections, expenses, refunds, labour withdrawals, and closing balance.
-    2. Expense Tracking & Notes Support:
-       - In `backend/src/models/expense.model.js`: add optional `notes: { type: String, trim: true }` field to support expense memos.
-       - In `expenses_screen.dart`: add notes text input field and persist it with branch, category, amount, and payment mode.
-    3. Labour & Logistics:
-       - Ensure `labour_screen.dart` handles worker roster, daily pay logging, and amount withdrawals.
-       - In `stock_transfers_screen.dart`: validate source branch has sufficient stock, select destination branch (`DCD-01` <-> `DCD-02`), and submit transfer.
-       - In `stock_receipts_screen.dart`: display receipts by date and branch, recording inward stock from factory/suppliers.
-    AVOID: Inventing fake client-side balance calculations for daily books.
-    USE: Backend-calculated balances and daily book entries.
+    1. Daily Books (Strictly Branch-Specific, No New Accounting Workflows):
+       - In `daily_books_screen.dart`: preserve strict branch filtering for `DCD-01` and `DCD-02`.
+       - Display the backend-authoritative daily figures directly from `DailyBook`: opening balance, cash sales, credit sales, cash/UPI/bank collections, refunds, labour withdrawals, expenses, and closing balance.
+       - AVOID: Adding manager sign-off, drawer closing wizards, or new accounting reconciliations not present in the backend.
+    2. Payment Reference & Notes Verification:
+       - `backend/src/models/payment.model.js` and `payment.service.js` already support `referenceNumber` and `notes`. Ensure `receive_payment_screen.dart` supplies these fields when recording collections against customer accounts.
+    3. Expense Notes Contract Patch:
+       - In `backend/src/models/expense.model.js`: add `notes: { type: String, trim: true }`.
+       - In `backend/src/services/expense.service.js`: pass `notes` through in `createExpense` to save expense memos.
+       - In `expenses_screen.dart`: provide a notes input field and display saved notes in the expense list.
   </action>
   <verify>
-    node -e "const exp = require('./backend/src/models/expense.model'); console.log('Expense schema verified');"
+    node -e "const exp = require('./backend/src/models/expense.model'); console.log('Expense schema notes valid');"
   </verify>
   <done>
-    Daily books display accurate branch drawer balances, expenses support notes, and stock transfers cleanly move stock between DCD-01 and DCD-02.
+    Daily books display exact backend branch cash figures, payment reference/notes pass cleanly to existing fields, and expense notes are persisted in MongoDB.
   </done>
 </task>
 
 ## Must-Haves
 After all tasks complete, verify:
-- [ ] Order delivery workflow executes and links to sale.
-- [ ] Sales return respects returnable item limits.
-- [ ] Payments record reference numbers and notes in MongoDB.
-- [ ] Expenses record category, amount, payment mode, and optional notes.
-- [ ] Daily books reflect backend-authoritative totals for DCD-01 and DCD-02.
+- [ ] Orders follow the Sale -> Order delivery model with status updating and mark-delivered.
+- [ ] Stock transfer has a real two-step lifecycle (source dispatch -> destination acceptance) with backend stock adjustments.
+- [ ] Daily books display backend-authoritative figures per branch without extraneous reconciliation workflows.
+- [ ] Expense notes are saved and retrieved in MongoDB.
+- [ ] Payment reference and notes are properly recorded.
 
 ## Success Criteria
 - [ ] All tasks verified passing.
-- [ ] No regression in backend startup or frontend operations.
+- [ ] No regression in backend or frontend operations.

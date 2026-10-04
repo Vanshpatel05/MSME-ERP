@@ -1,7 +1,7 @@
 ---
 milestone: Core MSME-ERP Foundation & Stabilization
 version: 1.0.0
-updated: 2026-10-04T22:48:00+05:30
+updated: 2026-10-04T22:54:00+05:30
 ---
 
 # Roadmap
@@ -9,13 +9,15 @@ updated: 2026-10-04T22:48:00+05:30
 > **Current Phase:** Phase 1 — Core MSME-ERP Foundation & Workflow Stabilization  
 > **Status:** ready for execution  
 
-## Must-Haves (from SPEC)
+## Must-Haves (from SPEC & Business Rules)
 
 - [ ] Dedicated screens and responsive navigation (desktop sidebar + mobile drawer) for all 17 ERP modules.
 - [ ] Customer selector deduplicated by stable ID without duplicate entries.
 - [ ] Product selection auto-populates live selling price and handles GST calculation correctly.
 - [ ] Sale creation -> Sale Detail / Invoice flow renders 100% authoritative line items, taxes, totals, and payment status.
-- [ ] Complete end-to-end workflows for Orders, Deliveries, Returns, Payments, Daily Books, Labour, and Logistics.
+- [ ] Orders & Deliveries workflow follows existing DCD model (Sale creates Order, Order tracks delivery status).
+- [ ] Stock transfers require genuine backend acceptance (source dispatch -> destination accept -> completed).
+- [ ] Daily books display backend-authoritative branch figures for DCD-01 and DCD-02 without unrequested workflows.
 - [ ] Zero layout overflows across desktop, tablet, and phone screen widths.
 - [ ] Multi-branch isolation (`DCD-01` and `DCD-02`) preserved with consolidated customer ledger.
 - [ ] All Flutter tests passing with clean static analysis.
@@ -26,8 +28,8 @@ updated: 2026-10-04T22:48:00+05:30
 
 ### Phase 1: Core MSME-ERP Foundation & Workflow Stabilization
 **Status:** 🔄 Ready for Execution  
-**Objective:** Complete all 17 dedicated module screens, fix reported functional issues in sales and customer flows, ensure backend-authoritative consistency, and eliminate UI overflows.  
-**Requirements:** SPEC.md Goals 1 through 5.
+**Objective:** Complete all 17 dedicated module screens, fix reported functional issues in sales and customer flows, ensure backend-authoritative consistency, and eliminate UI overflows following existing DCD business rules.  
+**Requirements:** SPEC.md Goals 1 through 5, DECISION-001, DECISION-002.
 
 **Plans:**
 - [ ] **Plan 1.1: Responsive Navigation & Dedicated ERP Module Architecture** (Wave 1)
@@ -38,12 +40,14 @@ updated: 2026-10-04T22:48:00+05:30
   - Fix product selection selling price auto-population and GST line totals.
   - Fix Sale Creation -> Sale ID -> Sale Detail API -> Model -> Invoice flow.
 - [ ] **Plan 1.3: Core Module Workflows & Backend Consistency** (Wave 2, depends on 1.1)
-  - Complete workflows for Orders & Deliveries, Returns, Customer Payments, Expenses, Labour, and Logistics.
-  - Add notes and reference persistence in payments and expenses.
+  - Orders & Deliveries follows existing Sale -> Order model (tracking & mark delivered).
+  - Implement smallest backend change for real Stock Transfer acceptance (`status: pending` -> destination accepts -> `completed`).
+  - Daily books display branch-authoritative totals for DCD-01 and DCD-02.
+  - Expense notes schema patch and payment reference/notes support.
 - [ ] **Plan 1.4: Responsive Polish, Overflow Resolution & Verification** (Wave 3, depends on 1.2, 1.3)
   - Eliminate layout overflows on narrow viewports.
   - Resolve 20 Flutter static analysis warnings/lints.
-  - Comprehensive empirical verification across desktop, tablet, and mobile with automated tests.
+  - Comprehensive empirical verification across desktop, tablet, and mobile with automated tests including stock transfer acceptance.
 
 ---
 

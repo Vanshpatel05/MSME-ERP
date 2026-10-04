@@ -30,9 +30,32 @@ Phase 1 will focus on completing and stabilizing core MSME-ERP business modules 
 ### Rationale
 Stabilizing existing functionality and completing the user interface for already implemented backend APIs yields the highest immediate business value, prevents architectural fragmentation, and protects against financial/inventory discrepancies.
 
-### Consequences
-- Requires targeted, incremental fixes to existing controllers, services, repositories, and screens.
-- Any backend contract gaps must be documented first and patched with minimal, non-breaking schema/route adjustments.
+---
+
+## [DECISION-002] Alignment with Existing DCD Business Rules (Orders, Transfers, Daily Books, Contracts)
+
+**Date**: 2026-10-04  
+**Status**: Accepted  
+
+### Context
+Pre-execution review required ensuring no deviation from established business rules in Dipika Cement Depo.
+
+### Decision
+1. **Orders & Deliveries Model**:
+   - In DCD, **Sales create Orders/Deliveries** (when delivery address/charges are specified).
+   - Do NOT introduce an independent Order -> Sale workflow or create duplicate sales.
+   - Orders screen provides delivery address tracking, delivery status updates (`pending` -> `in_progress` -> `delivered`), and marking deliveries complete (`/orders/:id/deliver`).
+2. **Stock Transfer Acceptance Lifecycle**:
+   - Stock transfers require two-step acceptance: Source branch dispatch (`status: pending`) -> Destination branch accepts (`status: completed`).
+   - Smallest necessary backend change: Add `status` to `StockTransfer` schema, deduct stock from source on dispatch without immediately adding to destination, and add `POST /api/stock-transfers/:id/accept` endpoint so destination branch acceptance commits inward stock. Do not fake acceptance in Flutter.
+3. **Daily Books**:
+   - Strictly branch-specific for `DCD-01` and `DCD-02`.
+   - Render backend-calculated balances directly from `DailyBook`. Do not introduce unrequested drawer reconciliations, manager sign-offs, or new accounting workflows.
+4. **Payment & Expense Contracts**:
+   - Payment model and service already support `referenceNumber` and `notes`. Ensure Flutter maps to them.
+   - Expense model & service lacked `notes`. Smallest change: add optional `notes` field in `Expense` schema and service.
+5. **Rule Preservation**:
+   - No new arbitrary business rules; preserve existing pricing, GST per product line, and branch isolation.
 
 ---
 
