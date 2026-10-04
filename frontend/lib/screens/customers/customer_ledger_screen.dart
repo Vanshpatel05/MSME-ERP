@@ -1,326 +1,283 @@
 import 'package:flutter/material.dart';
-
-import '../../services/branch_service.dart';
-import '../../services/customer_ledger_service.dart';
-import '../../services/payment_service.dart';
-import '../../services/sale_service.dart';
+import 'package:provider/provider.dart';
+import '../../core/constants/app_colors.dart';
+import '../../core/utils/formatters.dart';
+import '../../models/customer_ledger_model.dart';
+import '../../models/customer_model.dart';
+import '../../providers/customer_provider.dart';
+import '../../repositories/customer_repository.dart';
+import '../../widgets/empty_state_widget.dart';
+import '../../widgets/error_state_widget.dart';
+import '../../widgets/loading_indicator.dart';
+import '../../widgets/responsive_scaffold.dart';
 
 class CustomerLedgerScreen extends StatefulWidget {
-  final String customerId;
-  final String customerName;
-
-  const CustomerLedgerScreen({
-    super.key,
-    required this.customerId,
-    required this.customerName,
-  });
+  const CustomerLedgerScreen({super.key});
 
   @override
   State<CustomerLedgerScreen> createState() => _CustomerLedgerScreenState();
 }
 
 class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
-  static const Color primaryColor = Color(0xFF1E293B);
-  static const Color secondaryColor = Color(0xFFF97316);
-  static const Color tertiaryColor = Color(0xFF64748B);
-
-  final CustomerLedgerService _ledgerService = CustomerLedgerService();
-  final SaleService _saleService = SaleService();
-  final PaymentService _paymentService = PaymentService();
-  final BranchService _branchService = BranchService();
-
-  List<Map<String, dynamic>> _entries = [];
-  Map<String, String> _references = {};
-  Map<String, Map<String, dynamic>> _payments = {};
-  Map<String, Map<String, dynamic>> _sales = {};
-  Map<String, String> _branchNames = {};
-  bool _isLoading = true;
+  String? _selectedCustomerId;
+  List<CustomerLedgerModel> _entries = [];
+  bool _isLoading = false;
   String? _errorMessage;
-  double _balance = 0;
 
   @override
   void initState() {
     super.initState();
-    _loadLedger();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadInitialData();
+    });
+  }
+
+  Future<void> _loadInitialData() async {
+    final custProvider = context.read<CustomerProvider>();
+    if (custProvider.customers.isEmpty) {
+      await custProvider.loadCustomers();
+    }
+    if (custProvider.customers.isNotEmpty && _selectedCustomerId == null) {
+      _selectedCustomerId = custProvider.customers.first.id;
+    }
+    if (_selectedCustomerId != null) {
+      await _loadLedger();
+    }
   }
 
   Future<void> _loadLedger() async {
+    if (_selectedCustomerId == null) return;
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final results = await Future.wait([
-        _ledgerService.getCustomerLedger(widget.customerId),
-        _saleService.getSalesByCustomer(widget.customerId),
-        _paymentService.getPaymentsByCustomer(widget.customerId),
-        _branchService.getBranches(),
-      ]);
-      final entries = results[0];
-      final sales = results[1];
-      final payments = results[2];
-      final branches = results[3];
-      final references = <String, String>{};
-      final paymentById = <String, Map<String, dynamic>>{};
-      final saleById = <String, Map<String, dynamic>>{};
-      final branchNames = <String, String>{};
-
-      for (final branch in branches) {
-        final id = branch['_id']?.toString();
-        final code = branch['code']?.toString() ?? '';
-        final name = branch['name']?.toString() ?? '';
-        if (id != null) {
-          branchNames[id] = code.isNotEmpty && name.isNotEmpty
-              ? '$code • $name'
-              : name.isNotEmpty
-              ? name
-              : code;
-        }
-      }
-
-      for (final sale in sales) {
-        final id = sale['_id']?.toString();
-        if (id != null) {
-          references[id] = sale['invoiceNumber']?.toString() ?? 'Sale';
-          saleById[id] = sale;
-        }
-      }
-      for (final payment in payments) {
-        final id = payment['_id']?.toString();
-        if (id != null) {
-          paymentById[id] = payment;
-          final sale = payment['saleId'];
-          final saleId = sale is Map
-              ? sale['_id']?.toString()
-              : sale?.toString();
-          references[id] = saleId == null
-              ? 'Customer payment'
-              : references[saleId] ?? 'Customer payment';
-        }
-      }
-
-      var balance = 0.0;
-      for (final entry in entries) {
-        balance += _amount(entry['debit']) - _amount(entry['credit']);
-      }
-
+      final repo = context.read<CustomerRepository>();
+      final ledger = await repo.getCustomerLedger(_selectedCustomerId!);
       if (!mounted) return;
       setState(() {
-        _entries = entries;
-        _references = references;
-        _payments = paymentById;
-        _sales = saleById;
-        _branchNames = branchNames;
-        _balance = balance;
+        _entries = ledger;
         _isLoading = false;
       });
-    } catch (error) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = error.toString();
+        _errorMessage = e.toString();
       });
     }
-  }
-
-  double _amount(dynamic value) {
-    if (value is num) return value.toDouble();
-    return double.tryParse(value?.toString() ?? '') ?? 0;
-  }
-
-  String _money(dynamic value) => '₹${_amount(value).toStringAsFixed(2)}';
-
-  String _date(dynamic value) {
-    final date = DateTime.tryParse(value?.toString() ?? '');
-    if (date == null) return '-';
-    return '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
-      appBar: AppBar(
-        title: Text('${widget.customerName} Ledger'),
-        backgroundColor: Colors.white,
-        foregroundColor: primaryColor,
-        actions: [
-          IconButton(onPressed: _loadLedger, icon: const Icon(Icons.refresh)),
-        ],
-      ),
-      body: _buildBody(),
-    );
-  }
+    final customers = context.watch<CustomerProvider>().customers;
+    CustomerModel? selectedCustomer;
+    try {
+      selectedCustomer = customers.firstWhere((c) => c.id == _selectedCustomerId);
+    } catch (_) {}
 
-  Widget _buildBody() {
-    if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: secondaryColor),
-      );
+    double totalDebit = 0.0;
+    double totalCredit = 0.0;
+    for (final e in _entries) {
+      totalDebit += e.debit;
+      totalCredit += e.credit;
     }
-    if (_errorMessage != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Unable to load customer ledger',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Text(_errorMessage!, textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: _loadLedger,
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
+    final netOutstanding = selectedCustomer?.outstanding ?? (totalDebit - totalCredit);
 
-    var runningBalance = 0.0;
-    return RefreshIndicator(
-      onRefresh: _loadLedger,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+    return ResponsiveScaffold(
+      title: 'Customer Khata & Ledger',
+      currentRoute: '/customer-ledger',
+      body: Column(
         children: [
+          // Customer Picker Bar
           Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: primaryColor,
-              borderRadius: BorderRadius.circular(10),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(bottom: BorderSide(color: AppColors.border)),
             ),
             child: Row(
               children: [
-                const Expanded(
-                  child: Text(
-                    'Current outstanding',
-                    style: TextStyle(color: Colors.white70),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: _selectedCustomerId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Select Customer Account',
+                      prefixIcon: Icon(Icons.person_search_outlined),
+                      isDense: true,
+                    ),
+                    items: customers.map((c) {
+                      return DropdownMenuItem(
+                        value: c.id,
+                        child: Text(
+                          '${c.name} (${c.customerCode}) • Outstanding: ${Formatters.currency(c.outstanding)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (val) {
+                      if (val != null && val != _selectedCustomerId) {
+                        setState(() => _selectedCustomerId = val);
+                        _loadLedger();
+                      }
+                    },
                   ),
                 ),
-                Text(
-                  _money(_balance),
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 21,
-                    fontWeight: FontWeight.bold,
-                  ),
+                const SizedBox(width: 12),
+                IconButton(
+                  tooltip: 'Refresh Ledger',
+                  icon: const Icon(Icons.refresh),
+                  onPressed: _loadLedger,
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          if (_entries.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 40),
-              child: Center(child: Text('No ledger activity.')),
-            )
-          else
-            ..._entries.map((entry) {
-              final debit = _amount(entry['debit']);
-              final credit = _amount(entry['credit']);
-              runningBalance += debit - credit;
-              final refId = entry['referenceId']?.toString() ?? '';
-              final type =
-                  entry['transactionType']?.toString() ?? 'transaction';
-              final payment = _payments[refId];
-              final sale = _sales[refId];
-              final branch = payment?['branchId'] ?? sale?['sellingBranchId'];
-              final branchId = branch is Map
-                  ? branch['_id']?.toString()
-                  : branch?.toString();
-              final branchName = branchId == null
-                  ? ''
-                  : _branchNames[branchId] ?? '';
-              final reference =
-                  _references[refId] ??
-                  (type == 'opening_balance'
-                      ? 'Opening balance'
-                      : type.replaceAll('_', ' '));
 
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            reference,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: primaryColor,
+          // Summary KPI Strip
+          if (selectedCustomer != null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              color: const Color(0xFFF8FAFC),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final isSmall = constraints.maxWidth < 650;
+                  return isSmall
+                      ? Column(
+                          children: [
+                            _buildKpiCard('Total Invoiced (Debits)', totalDebit, AppColors.textPrimary),
+                            const SizedBox(height: 8),
+                            _buildKpiCard('Total Received (Credits)', totalCredit, AppColors.success),
+                            const SizedBox(height: 8),
+                            _buildKpiCard('Net Khata Balance', netOutstanding, AppColors.primary, isBold: true),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(
+                              child: _buildKpiCard('Total Invoiced (Debits)', totalDebit, AppColors.textPrimary),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _buildKpiCard('Total Received (Credits)', totalCredit, AppColors.success),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: _buildKpiCard('Net Khata Balance', netOutstanding, AppColors.primary, isBold: true),
+                            ),
+                          ],
+                        );
+                },
+              ),
+            ),
+
+          // Ledger Table
+          Expanded(
+            child: _isLoading
+                ? const LoadingIndicator(message: 'Loading customer ledger...')
+                : _errorMessage != null
+                    ? ErrorStateWidget(
+                        message: _errorMessage!,
+                        onRetry: _loadLedger,
+                      )
+                    : _entries.isEmpty
+                        ? const EmptyStateWidget(
+                            title: 'No Ledger Entries',
+                            subtitle: 'Transactions and payments will appear here as sales occur.',
+                          )
+                        : SingleChildScrollView(
+                            padding: const EdgeInsets.all(20),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.border),
+                              ),
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(minWidth: 700),
+                                  child: DataTable(
+                                    headingRowColor: WidgetStateProperty.all(const Color(0xFFF1F5F9)),
+                                    columns: const [
+                                      DataColumn(label: Text('DATE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+                                      DataColumn(label: Text('TYPE', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+                                      DataColumn(label: Text('DESCRIPTION / REF', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12))),
+                                      DataColumn(label: Text('DEBIT (₹)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)), numeric: true),
+                                      DataColumn(label: Text('CREDIT (₹)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)), numeric: true),
+                                      DataColumn(label: Text('RUNNING BALANCE (₹)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)), numeric: true),
+                                    ],
+                                    rows: _entries.map((entry) {
+                                      final isDebit = entry.debit > 0;
+                                      return DataRow(
+                                        cells: [
+                                          DataCell(Text(Formatters.formatDate(entry.transactionDate), style: const TextStyle(fontSize: 12.5))),
+                                          DataCell(
+                                            Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                              decoration: BoxDecoration(
+                                                color: isDebit ? const Color(0xFFFEE2E2) : const Color(0xFFDCFCE7),
+                                                borderRadius: BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                entry.transactionType.toUpperCase(),
+                                                style: TextStyle(
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.bold,
+                                                  color: isDebit ? const Color(0xFF991B1B) : const Color(0xFF166534),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          DataCell(Text(entry.description, style: const TextStyle(fontSize: 12.5))),
+                                          DataCell(Text(entry.debit > 0 ? Formatters.currency(entry.debit) : '—', style: const TextStyle(fontSize: 12.5))),
+                                          DataCell(Text(entry.credit > 0 ? Formatters.currency(entry.credit) : '—', style: const TextStyle(fontSize: 12.5, color: AppColors.success))),
+                                          DataCell(
+                                            Text(
+                                              Formatters.currency(entry.runningBalance),
+                                              style: TextStyle(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.bold,
+                                                color: entry.runningBalance > 0 ? AppColors.primary : AppColors.success,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }).toList(),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                        Text(
-                          _date(entry['transactionDate']),
-                          style: const TextStyle(
-                            color: tertiaryColor,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      type == 'payment' && payment != null
-                          ? 'PAYMENT • ${(payment['paymentMode'] ?? '-').toString().toUpperCase()}'
-                          : type.replaceAll('_', ' ').toUpperCase(),
-                      style: const TextStyle(
-                        color: tertiaryColor,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (branchName.isNotEmpty)
-                      Text(
-                        branchName,
-                        style: const TextStyle(
-                          color: tertiaryColor,
-                          fontSize: 12,
-                        ),
-                      ),
-                    const Divider(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Debit  ${_money(debit)}',
-                            style: const TextStyle(color: primaryColor),
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            'Credit  ${_money(credit)}',
-                            style: const TextStyle(color: primaryColor),
-                          ),
-                        ),
-                        Text(
-                          'Bal. ${_money(runningBalance)}',
-                          style: const TextStyle(
-                            color: secondaryColor,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              );
-            }),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildKpiCard(String label, double amount, Color color, {bool isBold = false}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+          Text(
+            Formatters.currency(amount),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+              color: color,
+            ),
+          ),
         ],
       ),
     );
