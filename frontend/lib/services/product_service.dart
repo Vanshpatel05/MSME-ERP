@@ -6,10 +6,6 @@ class ProductService {
   Future<List<Map<String, dynamic>>> getProducts() async {
     final response = await _apiClient.get('/products');
 
-    print('PRODUCT API RESPONSE: $response');
-    print('PRODUCT API DATA: ${response['data']}');
-    print('PRODUCT API DATA TYPE: ${response['data'].runtimeType}');
-
     final data = response['data'];
 
     if (data is! List) {

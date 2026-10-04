@@ -1,6 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../services/branch_service.dart';
+import '../../services/customer_service.dart';
+import '../../services/inventory_service.dart';
+import '../../services/payment_service.dart';
+import '../../services/product_service.dart';
+import '../../services/sale_service.dart';
 import '../customers/customers_screen.dart';
+import '../inventory/inventory_screen.dart';
+import '../operations/operations_screen.dart';
+import '../sales/create_sale_screen.dart';
 import '../sales/sales_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -11,6 +20,13 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  final SaleService _saleService = SaleService();
+  final InventoryService _inventoryService = InventoryService();
+  final ProductService _productService = ProductService();
+  final BranchService _branchService = BranchService();
+  final CustomerService _customerService = CustomerService();
+  final PaymentService _paymentService = PaymentService();
+
   // DCD brand colors
   static const Color primaryColor = Color(0xFF1E293B);
   static const Color secondaryColor = Color(0xFFF97316);
@@ -19,12 +35,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   int _periodIndex = 0;
   int _navigationIndex = 0;
+  double _totalSales = 0;
+  double _collection = 0;
+  double _outstanding = 0;
+  double _cashCollection = 0;
+  double _upiCollection = 0;
+  double _bankCollection = 0;
+  double _otherCollection = 0;
+  int _salesCount = 0;
+  bool _isLoading = true;
+  String? _errorMessage;
+  List<Map<String, dynamic>> _recentSales = [];
+  List<Map<String, dynamic>> _stockAlerts = [];
+  List<double> _trendValues = [];
+  List<Map<String, dynamic>> _branches = [];
+  String _selectedBranchId = '';
 
-  final List<String> _periods = [
-    'TODAY',
-    'WEEKLY',
-    'MONTHLY',
-  ];
+  final List<String> _periods = ['TODAY', 'WEEKLY', 'MONTHLY'];
 
   final List<_NavigationItem> _navigationItems = [
     _NavigationItem(
@@ -55,6 +82,192 @@ class _DashboardScreenState extends State<DashboardScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _loadDashboardData();
+  }
+
+  Future<void> _loadDashboardData() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final results = await Future.wait([
+        _selectedBranchId.isEmpty
+            ? _saleService.getSales()
+            : _saleService.getSalesByBranch(_selectedBranchId),
+        _selectedBranchId.isEmpty
+            ? _inventoryService.getInventory()
+            : _inventoryService.getInventoryByBranch(_selectedBranchId),
+        _productService.getProducts(),
+        _branchService.getBranches(),
+        _customerService.getCustomers(),
+        _paymentService.getPayments(),
+      ]);
+
+      final sales = results[0];
+      final inventory = results[1];
+      final products = results[2];
+      final branches = results[3];
+      final customers = results[4];
+      final payments = results[5];
+
+      final productNameMap = <String, String>{};
+      for (final product in products) {
+        final productId = product['_id']?.toString();
+        final productName = product['name']?.toString();
+        if (productId != null &&
+            productName != null &&
+            productName.trim().isNotEmpty) {
+          productNameMap[productId] = productName;
+        }
+      }
+
+      var salesTotal = 0.0;
+      final outstanding = customers.fold<double>(0, (total, customer) {
+        final balance = _parseAmount(customer['outstanding']);
+        return total + (balance > 0 ? balance : 0);
+      });
+      final recentSales = <Map<String, dynamic>>[];
+      final periodSales = <Map<String, dynamic>>[];
+
+      for (final sale in sales) {
+        if (!_isWithinSelectedPeriod(sale['saleDate'])) continue;
+        final totalAmount = _parseAmount(sale['totalAmount']);
+        salesTotal += totalAmount;
+        recentSales.add(sale);
+        periodSales.add(sale);
+      }
+
+      final branchPayments = _selectedBranchId.isEmpty
+          ? payments
+          : payments.where((payment) {
+              final branch = payment['branchId'];
+              final branchId = branch is Map
+                  ? branch['_id']?.toString()
+                  : branch?.toString();
+              return branchId == _selectedBranchId;
+            }).toList();
+      final collection = branchPayments
+          .where((payment) => _isWithinSelectedPeriod(payment['paymentDate']))
+          .fold<double>(
+            0,
+            (total, payment) => total + _parseAmount(payment['amount']),
+          );
+      final periodPayments = branchPayments
+          .where((payment) => _isWithinSelectedPeriod(payment['paymentDate']))
+          .toList();
+      double collectionFor(String mode) => periodPayments
+          .where(
+            (payment) =>
+                payment['paymentMode']?.toString().toLowerCase() == mode,
+          )
+          .fold<double>(
+            0,
+            (total, payment) => total + _parseAmount(payment['amount']),
+          );
+
+      final stockAlerts = <Map<String, dynamic>>[];
+      for (final item in inventory) {
+        final available = _parseAmount(item['availableQuantity']);
+        if (available <= 0) {
+          final productId = item['productId']?.toString();
+          stockAlerts.add({
+            'name': productNameMap[productId] ?? 'Product',
+            'available': available,
+            'unit': item['unit']?.toString() ?? 'unit',
+          });
+        }
+      }
+
+      if (!mounted) return;
+
+      setState(() {
+        _totalSales = salesTotal;
+        _collection = collection;
+        _outstanding = outstanding;
+        _cashCollection = collectionFor('cash');
+        _upiCollection = collectionFor('upi');
+        _bankCollection = collectionFor('bank');
+        _otherCollection = collectionFor('other');
+        _salesCount = recentSales.length;
+        _recentSales = recentSales.take(3).toList();
+        _stockAlerts = stockAlerts.take(2).toList();
+        _trendValues = _aggregateSalesTrend(periodSales);
+        _branches = branches;
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = error.toString();
+      });
+    }
+  }
+
+  double _parseAmount(dynamic value) {
+    if (value == null) return 0;
+    if (value is num) return value.toDouble();
+    return double.tryParse(value.toString()) ?? 0;
+  }
+
+  String _currency(double value) {
+    return '₹ ${value.toStringAsFixed(0)}';
+  }
+
+  bool _isWithinSelectedPeriod(dynamic value) {
+    final date = DateTime.tryParse(value?.toString() ?? '');
+    if (date == null) return false;
+    final now = DateTime.now();
+    final start = switch (_periodIndex) {
+      0 => DateTime(now.year, now.month, now.day),
+      1 => now.subtract(const Duration(days: 7)),
+      _ => DateTime(now.year, now.month),
+    };
+    return !date.isBefore(start) && !date.isAfter(now);
+  }
+
+  String _branchLabel(Map<String, dynamic> branch) {
+    final code = branch['code']?.toString() ?? '';
+    final name = branch['name']?.toString() ?? '';
+    if (code.isNotEmpty && name.isNotEmpty) return '$code • $name';
+    return name.isNotEmpty ? name : code;
+  }
+
+  List<double> _aggregateSalesTrend(List<Map<String, dynamic>> sales) {
+    final now = DateTime.now();
+    final bucketCount = switch (_periodIndex) {
+      0 => 8,
+      1 => 7,
+      _ => DateTime(now.year, now.month + 1, 0).day,
+    };
+    final values = List<double>.filled(bucketCount, 0);
+    for (final sale in sales) {
+      final date = DateTime.tryParse(sale['saleDate']?.toString() ?? '');
+      if (date == null) continue;
+      final index = switch (_periodIndex) {
+        0 => (date.hour ~/ 3).clamp(0, bucketCount - 1).toInt(),
+        1 =>
+          6 -
+              now
+                  .difference(DateTime(date.year, date.month, date.day))
+                  .inDays
+                  .clamp(0, 6)
+                  .toInt(),
+        _ => date.day - 1,
+      };
+      if (index >= 0 && index < values.length) {
+        values[index] += _parseAmount(sale['totalAmount']);
+      }
+    }
+    return values;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: backgroundColor,
@@ -74,11 +287,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       titleSpacing: 16,
       title: const Row(
         children: [
-          Icon(
-            Icons.store_rounded,
-            color: secondaryColor,
-            size: 26,
-          ),
+          Icon(Icons.store_rounded, color: secondaryColor, size: 26),
           SizedBox(width: 9),
           Text(
             'Dashboard',
@@ -93,30 +302,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
       actions: [
         // Branch selector
         PopupMenuButton<String>(
-          icon: const Icon(
-            Icons.business_outlined,
-            color: primaryColor,
-          ),
+          initialValue: _selectedBranchId,
+          icon: const Icon(Icons.business_outlined, color: primaryColor),
           tooltip: 'Select branch',
           onSelected: (value) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('$value selected'),
-              ),
-            );
+            setState(() => _selectedBranchId = value);
+            _loadDashboardData();
           },
-          itemBuilder: (context) => const [
-            PopupMenuItem(
-              value: 'DCD-01 • Highway',
-              child: Text('DCD-01 • Highway'),
-            ),
-            PopupMenuItem(
-              value: 'DCD-02 • Ganj Bazaar',
-              child: Text('DCD-02 • Ganj Bazaar'),
-            ),
-            PopupMenuItem(
-              value: 'All Branches',
-              child: Text('All Branches'),
+          itemBuilder: (context) => [
+            const PopupMenuItem(value: '', child: Text('All Branches')),
+            ..._branches.map(
+              (branch) => PopupMenuItem(
+                value: branch['_id']?.toString() ?? '',
+                child: Text(_branchLabel(branch)),
+              ),
             ),
           ],
         ),
@@ -141,6 +340,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildBody() {
+    if (_isLoading) {
+      return const Center(
+        child: CircularProgressIndicator(color: secondaryColor),
+      );
+    }
+
+    if (_errorMessage != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.error_outline,
+                size: 48,
+                color: Colors.redAccent,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Unable to load dashboard',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 8),
+              Text(_errorMessage!, textAlign: TextAlign.center),
+              const SizedBox(height: 16),
+              ElevatedButton(
+                onPressed: _loadDashboardData,
+                child: const Text('Retry'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final bool isWide = constraints.maxWidth >= 800;
@@ -149,9 +384,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           padding: EdgeInsets.all(isWide ? 24 : 12),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: 1200,
-              ),
+              constraints: const BoxConstraints(maxWidth: 1200),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -163,10 +396,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
                   const SizedBox(height: 20),
 
-                  if (isWide)
-                    _buildWideContent()
-                  else
-                    _buildMobileContent(),
+                  if (isWide) _buildWideContent() else _buildMobileContent(),
 
                   const SizedBox(height: 90),
                 ],
@@ -196,6 +426,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 setState(() {
                   _periodIndex = index;
                 });
+                _loadDashboardData();
               },
               child: Container(
                 padding: const EdgeInsets.symmetric(
@@ -213,9 +444,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
-                    color: _periodIndex == index
-                        ? Colors.white
-                        : primaryColor,
+                    color: _periodIndex == index ? Colors.white : primaryColor,
                   ),
                 ),
               ),
@@ -234,21 +463,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
         children: [
           _buildSalesCard(
             title: 'TOTAL SALES',
-            amount: '₹ 42,500',
-            change: '↑ 12% from yesterday',
+            amount: _currency(_totalSales),
+            change: '$_salesCount sales in view',
             dark: true,
           ),
           const SizedBox(width: 14),
           _buildSalesCard(
             title: 'COLLECTION',
-            amount: '₹ 28,000',
-            change: '↑ 8% from yesterday',
+            amount: _currency(_collection),
+            change: 'Recovered this period',
             dark: false,
           ),
           const SizedBox(width: 14),
           _buildSalesCard(
             title: 'OUTSTANDING',
-            amount: '₹ 1,84,500',
+            amount: _currency(_outstanding),
             change: 'Customer receivables',
             dark: false,
           ),
@@ -269,11 +498,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       decoration: BoxDecoration(
         color: dark ? primaryColor : Colors.white,
         borderRadius: BorderRadius.circular(8),
-        border: dark
-            ? null
-            : Border.all(
-                color: const Color(0xFFE2E8F0),
-              ),
+        border: dark ? null : Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -370,10 +595,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   color: primaryColor,
                 ),
               ),
-              Icon(
-                Icons.payments_outlined,
-                color: secondaryColor,
-              ),
+              Icon(Icons.payments_outlined, color: secondaryColor),
             ],
           ),
           const SizedBox(height: 18),
@@ -381,24 +603,36 @@ class _DashboardScreenState extends State<DashboardScreen> {
             children: [
               _buildCollectionVisual(),
               const SizedBox(width: 24),
-              const Expanded(
+              Expanded(
                 child: Column(
                   children: [
                     _MoneyRow(
                       name: 'UPI',
-                      amount: '₹ 19,040',
+                      amount: _currency(_upiCollection),
                       iconColor: primaryColor,
                     ),
-                    SizedBox(height: 12),
+                    const SizedBox(height: 8),
                     _MoneyRow(
                       name: 'Cash',
-                      amount: '₹ 8,960',
+                      amount: _currency(_cashCollection),
                       iconColor: secondaryColor,
                     ),
-                    Divider(height: 25),
+                    const SizedBox(height: 8),
+                    _MoneyRow(
+                      name: 'Bank',
+                      amount: _currency(_bankCollection),
+                      iconColor: const Color(0xFF0F766E),
+                    ),
+                    const SizedBox(height: 8),
+                    _MoneyRow(
+                      name: 'Other',
+                      amount: _currency(_otherCollection),
+                      iconColor: tertiaryColor,
+                    ),
+                    const Divider(height: 22),
                     _MoneyRow(
                       name: 'TOTAL',
-                      amount: '₹ 28,000',
+                      amount: _currency(_collection),
                       iconColor: primaryColor,
                       bold: true,
                     ),
@@ -413,6 +647,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildCollectionVisual() {
+    final upiPercent = _collection <= 0
+        ? 0
+        : (_upiCollection / _collection * 100).round();
+    final upiRatio = _collection <= 0
+        ? 0.0
+        : (_upiCollection / _collection).clamp(0.0, 1.0).toDouble();
     return Container(
       width: 90,
       height: 90,
@@ -424,23 +664,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
         child: Container(
           width: 58,
           height: 58,
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: Colors.white,
-            borderRadius: BorderRadius.circular(50),
-            border: Border.all(
-              color: secondaryColor,
-              width: 5,
-            ),
+            shape: BoxShape.circle,
           ),
-          child: const Center(
-            child: Text(
-              '66%',
-              style: TextStyle(
-                fontWeight: FontWeight.bold,
-                color: primaryColor,
-                fontSize: 13,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox.expand(
+                child: CircularProgressIndicator(
+                  value: upiRatio,
+                  strokeWidth: 5,
+                  backgroundColor: const Color(0xFFE2E8F0),
+                  valueColor: const AlwaysStoppedAnimation<Color>(
+                    secondaryColor,
+                  ),
+                ),
               ),
-            ),
+              Text(
+                '$upiPercent%',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: primaryColor,
+                  fontSize: 13,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -469,22 +718,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
             crossAxisSpacing: 10,
             childAspectRatio: 3.4,
             children: [
-              _quickAction(
-                Icons.add_shopping_cart_outlined,
-                'New Sale',
-              ),
-              _quickAction(
-                Icons.inventory_outlined,
-                'New Purchase',
-              ),
-              _quickAction(
-                Icons.payments_outlined,
-                'Receive Payment',
-              ),
-              _quickAction(
-                Icons.money_off_outlined,
-                'Add Expense',
-              ),
+              _quickAction(Icons.add_shopping_cart_outlined, 'New Sale', () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CreateSaleScreen()),
+                );
+              }),
+              _quickAction(Icons.inventory_outlined, 'New Purchase', () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => OperationsScreen(
+                      initialModule: 'Purchases',
+                      initialBranchId: _selectedBranchId.isEmpty
+                          ? null
+                          : _selectedBranchId,
+                    ),
+                  ),
+                );
+              }),
+              _quickAction(Icons.payments_outlined, 'Receive Payment', () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const CustomersScreen()),
+                );
+              }),
+              _quickAction(Icons.money_off_outlined, 'Add Expense', () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => OperationsScreen(
+                      initialModule: 'Expenses',
+                      initialBranchId: _selectedBranchId.isEmpty
+                          ? null
+                          : _selectedBranchId,
+                    ),
+                  ),
+                );
+              }),
             ],
           ),
         ],
@@ -492,20 +763,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _quickAction(IconData icon, String label) {
+  Widget _quickAction(IconData icon, String label, VoidCallback onPressed) {
     return OutlinedButton.icon(
-      onPressed: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$label will open here.'),
-          ),
-        );
-      },
-      icon: Icon(
-        icon,
-        size: 20,
-        color: secondaryColor,
-      ),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 20, color: secondaryColor),
       label: Text(
         label,
         style: const TextStyle(
@@ -516,12 +777,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
       style: OutlinedButton.styleFrom(
         alignment: Alignment.centerLeft,
-        side: const BorderSide(
-          color: Color(0xFFE2E8F0),
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(7),
-        ),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
       ),
     );
   }
@@ -542,10 +799,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
           const SizedBox(height: 10),
           Expanded(
-            child: CustomPaint(
-              painter: _SalesTrendPainter(),
-              child: const SizedBox.expand(),
-            ),
+            child: _trendValues.every((value) => value == 0)
+                ? const Center(
+                    child: Text(
+                      'No sales in this period',
+                      style: TextStyle(color: tertiaryColor),
+                    ),
+                  )
+                : CustomPaint(
+                    painter: _SalesTrendPainter(values: _trendValues),
+                    child: const SizedBox.expand(),
+                  ),
           ),
         ],
       ),
@@ -553,6 +817,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildRecentInvoiceCard() {
+    final latestSale = _recentSales.isNotEmpty ? _recentSales.first : null;
+    final invoiceNumber =
+        latestSale?['invoiceNumber']?.toString() ?? 'No recent invoice';
+    final customerName = latestSale?['customerName']?.toString() ?? 'Customer';
+    final saleTime = latestSale?['saleDate'] != null
+        ? DateTime.tryParse(latestSale!['saleDate'].toString())
+        : null;
+    final amount = _parseAmount(latestSale?['totalAmount']);
+
     return _dashboardCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -568,11 +841,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   color: primaryColor,
                 ),
               ),
-              Icon(
-                Icons.arrow_forward_ios,
-                size: 16,
-                color: tertiaryColor,
-              ),
+              Icon(Icons.arrow_forward_ios, size: 16, color: tertiaryColor),
             ],
           ),
           const SizedBox(height: 16),
@@ -591,21 +860,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'INV #1042 • JK Cement',
-                      style: TextStyle(
+                      '$invoiceNumber • $customerName',
+                      style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         color: primaryColor,
                       ),
                     ),
-                    SizedBox(height: 4),
+                    const SizedBox(height: 4),
                     Text(
-                      '10:45 AM • UPI',
-                      style: TextStyle(
+                      latestSale == null
+                          ? 'No invoice data available'
+                          : '${saleTime != null ? '${saleTime.day.toString().padLeft(2, '0')}/${saleTime.month.toString().padLeft(2, '0')}/${saleTime.year}' : 'Recent'} • ${latestSale['paymentType']?.toString() ?? 'Cash'}',
+                      style: const TextStyle(
                         fontSize: 12,
                         color: tertiaryColor,
                       ),
@@ -613,9 +884,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   ],
                 ),
               ),
-              const Text(
-                '₹ 2,500',
-                style: TextStyle(
+              Text(
+                _currency(amount),
+                style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   color: primaryColor,
                 ),
@@ -628,16 +899,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildStockAlertCard() {
+    final alerts = _stockAlerts.isNotEmpty
+        ? _stockAlerts
+        : [
+            {'name': 'No stock alerts', 'available': 0, 'unit': ''},
+          ];
+
     return _dashboardCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Row(
             children: [
-              Icon(
-                Icons.warning_amber_rounded,
-                color: secondaryColor,
-              ),
+              Icon(Icons.warning_amber_rounded, color: secondaryColor),
               SizedBox(width: 8),
               Text(
                 'Stock Attention',
@@ -650,9 +924,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 14),
-          _stockRow('AP ACE EXT EML AC2G 10L', '8 Nos'),
-          const Divider(height: 18),
-          _stockRow('JK Cement 50kg', '12 Bags'),
+          ...List.generate(alerts.length, (index) {
+            final alert = alerts[index];
+            final row = _stockRow(
+              alert['name']?.toString() ?? 'Product',
+              alert['available'] is num || alert['available'] is String
+                  ? '${_parseAmount(alert['available']).toStringAsFixed(0)} ${alert['unit'] ?? ''}'
+                        .trim()
+                  : 'Healthy',
+            );
+            return Column(
+              children: [
+                row,
+                if (index != alerts.length - 1) const Divider(height: 18),
+              ],
+            );
+          }),
         ],
       ),
     );
@@ -664,10 +951,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         Expanded(
           child: Text(
             product,
-            style: const TextStyle(
-              fontSize: 13,
-              color: tertiaryColor,
-            ),
+            style: const TextStyle(fontSize: 13, color: tertiaryColor),
           ),
         ),
         Text(
@@ -681,88 +965,101 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _dashboardCard({
-    required Widget child,
-    double? height,
-  }) {
+  Widget _dashboardCard({required Widget child, double? height}) {
     return Container(
       height: height,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: const Color(0xFFE2E8F0),
-        ),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: child,
     );
   }
 
   Widget _buildBottomNavigation() {
-  return BottomNavigationBar(
-    currentIndex: _navigationIndex,
-    onTap: (index) {
-      if (index == 0) {
-        // Home
+    return BottomNavigationBar(
+      currentIndex: _navigationIndex,
+      onTap: (index) {
+        if (index == 0) {
+          // Home
+          setState(() {
+            _navigationIndex = 0;
+          });
+          return;
+        }
+
+        if (index == 1) {
+          // Sales
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const SalesScreen()),
+          );
+          return;
+        }
+
+        if (index == 2) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (context) => InventoryScreen(
+                initialBranchId: _selectedBranchId.isEmpty
+                    ? null
+                    : _selectedBranchId,
+              ),
+            ),
+          );
+          return;
+        }
+
+        if (index == 3) {
+          // Customers
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const CustomersScreen()),
+          );
+          return;
+        }
+
+        if (index == 4) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const CustomersScreen()),
+          );
+          return;
+        }
+
         setState(() {
-          _navigationIndex = 0;
+          _navigationIndex = index;
         });
-        return;
-      }
 
-      if (index == 1) {
-        // Sales
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const SalesScreen(),
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              '${_navigationItems[index].label} screen will be connected next.',
+            ),
           ),
         );
-        return;
-      }
-
-      if (index == 3) {
-        // Customers
-        Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => const CustomersScreen(),
-          ),
-        );
-        return;
-      }
-
-      setState(() {
-        _navigationIndex = index;
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${_navigationItems[index].label} screen will be connected next.',
-          ),
-        ),
-      );
-    },
-    type: BottomNavigationBarType.fixed,
-    backgroundColor: Colors.white,
-    selectedItemColor: secondaryColor,
-    unselectedItemColor: tertiaryColor,
-    selectedFontSize: 10,
-    unselectedFontSize: 10,
-    elevation: 8,
-    items: _navigationItems
-        .map(
-          (item) => BottomNavigationBarItem(
-            icon: Icon(item.icon),
-            activeIcon: Icon(item.selectedIcon),
-            label: item.label,
-          ),
-        )
-        .toList(),
-  );
-}
+      },
+      type: BottomNavigationBarType.fixed,
+      backgroundColor: Colors.white,
+      selectedItemColor: secondaryColor,
+      unselectedItemColor: tertiaryColor,
+      selectedFontSize: 10,
+      unselectedFontSize: 10,
+      elevation: 8,
+      items: _navigationItems
+          .map(
+            (item) => BottomNavigationBarItem(
+              icon: Icon(item.icon),
+              activeIcon: Icon(item.selectedIcon),
+              label: item.label,
+            ),
+          )
+          .toList(),
+    );
+  }
 
   Widget _buildFloatingActionButton() {
     return FloatingActionButton(
@@ -772,10 +1069,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       onPressed: () {
         _showQuickMenu();
       },
-      child: const Icon(
-        Icons.add,
-        size: 30,
-      ),
+      child: const Icon(Icons.add, size: 30),
     );
   }
 
@@ -784,44 +1078,46 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(18),
-        ),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
       ),
       builder: (context) {
         return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Quick Add',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: primaryColor,
-                  ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.82,
+            ),
+            child: SingleChildScrollView(
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Quick Add',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.bold,
+                        color: primaryColor,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    _bottomAction(Icons.add_shopping_cart, 'New Sale'),
+                    _bottomAction(Icons.inventory, 'New Purchase'),
+                    _bottomAction(Icons.payments, 'Receive Payment'),
+                    _bottomAction(Icons.money_off, 'Add Expense'),
+                    _bottomAction(Icons.inventory_2_outlined, 'Stock Receipt'),
+                    _bottomAction(Icons.swap_horiz, 'Stock Transfer'),
+                    _bottomAction(Icons.local_shipping_outlined, 'Suppliers'),
+                    _bottomAction(Icons.engineering_outlined, 'Labour'),
+                    _bottomAction(Icons.menu_book_outlined, 'Daily Books'),
+                    _bottomAction(
+                      Icons.assignment_return_outlined,
+                      'Sales Return',
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                _bottomAction(
-                  Icons.add_shopping_cart,
-                  'New Sale',
-                ),
-                _bottomAction(
-                  Icons.inventory,
-                  'New Purchase',
-                ),
-                _bottomAction(
-                  Icons.payments,
-                  'Receive Payment',
-                ),
-                _bottomAction(
-                  Icons.money_off,
-                  'Add Expense',
-                ),
-              ],
+              ),
             ),
           ),
         );
@@ -834,10 +1130,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       contentPadding: EdgeInsets.zero,
       leading: CircleAvatar(
         backgroundColor: const Color(0xFFFFEDD5),
-        child: Icon(
-          icon,
-          color: secondaryColor,
-        ),
+        child: Icon(icon, color: secondaryColor),
       ),
       title: Text(
         title,
@@ -854,11 +1147,79 @@ class _DashboardScreenState extends State<DashboardScreen> {
       onTap: () {
         Navigator.pop(context);
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$title will open here.'),
-          ),
-        );
+        if (title == 'New Sale') {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const CreateSaleScreen()),
+          );
+          return;
+        }
+
+        if (title == 'New Purchase') {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => OperationsScreen(
+                initialModule: 'Purchases',
+                initialBranchId: _selectedBranchId.isEmpty
+                    ? null
+                    : _selectedBranchId,
+              ),
+            ),
+          );
+          return;
+        }
+
+        if (title == 'Receive Payment') {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const CustomersScreen()),
+          );
+          return;
+        }
+
+        if (title == 'Add Expense') {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => OperationsScreen(
+                initialModule: 'Expenses',
+                initialBranchId: _selectedBranchId.isEmpty
+                    ? null
+                    : _selectedBranchId,
+              ),
+            ),
+          );
+          return;
+        }
+
+        final module = switch (title) {
+          'Stock Receipt' => 'Stock Receipts',
+          'Stock Transfer' => 'Stock Transfers',
+          'Suppliers' => 'Suppliers',
+          'Labour' => 'Labour',
+          'Daily Books' => 'Daily Books',
+          'Sales Return' => 'Sales Returns',
+          _ => null,
+        };
+        if (module != null) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => OperationsScreen(
+                initialModule: module,
+                initialBranchId: _selectedBranchId.isEmpty
+                    ? null
+                    : _selectedBranchId,
+              ),
+            ),
+          );
+          return;
+        }
+
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$title will open here.')));
       },
     );
   }
@@ -881,11 +1242,7 @@ class _MoneyRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(
-          Icons.circle,
-          size: 10,
-          color: iconColor,
-        ),
+        Icon(Icons.circle, size: 10, color: iconColor),
         const SizedBox(width: 6),
         Text(
           name,
@@ -922,6 +1279,10 @@ class _NavigationItem {
 }
 
 class _SalesTrendPainter extends CustomPainter {
+  final List<double> values;
+
+  const _SalesTrendPainter({required this.values});
+
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
@@ -937,32 +1298,26 @@ class _SalesTrendPainter extends CustomPainter {
     for (int i = 1; i <= 3; i++) {
       final y = size.height * i / 4;
 
-      canvas.drawLine(
-        Offset(0, y),
-        Offset(size.width, y),
-        gridPaint,
-      );
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
     }
 
-    final points = [
-      Offset(size.width * 0.04, size.height * 0.72),
-      Offset(size.width * 0.20, size.height * 0.55),
-      Offset(size.width * 0.36, size.height * 0.65),
-      Offset(size.width * 0.52, size.height * 0.35),
-      Offset(size.width * 0.68, size.height * 0.45),
-      Offset(size.width * 0.84, size.height * 0.20),
-      Offset(size.width * 0.96, size.height * 0.30),
-    ];
+    if (values.isEmpty) return;
+    final maxValue = values.reduce((a, b) => a > b ? a : b);
+    final points = List<Offset>.generate(values.length, (index) {
+      final x = values.length == 1
+          ? size.width / 2
+          : size.width * index / (values.length - 1);
+      final ratio = maxValue == 0 ? 0.0 : values[index] / maxValue;
+      final y = size.height * (0.88 - ratio * 0.72);
+      return Offset(x, y);
+    });
 
     final path = Path();
 
     path.moveTo(points.first.dx, points.first.dy);
 
     for (int i = 1; i < points.length; i++) {
-      path.lineTo(
-        points[i].dx,
-        points[i].dy,
-      );
+      path.lineTo(points[i].dx, points[i].dy);
     }
 
     canvas.drawPath(path, paint);
@@ -980,7 +1335,7 @@ class _SalesTrendPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) {
-    return false;
+    return oldDelegate is! _SalesTrendPainter ||
+        oldDelegate.values.toString() != values.toString();
   }
 }
-

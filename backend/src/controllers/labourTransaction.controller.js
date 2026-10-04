@@ -1,6 +1,36 @@
 const mongoose = require("mongoose");
 
 const LabourTransaction = require("../models/labourTransaction.model");
+const {
+  createLabourTransaction: createLabourTransactionService,
+} = require("../services/labourTransaction.service");
+
+// --------------------------------------------------
+// Create Labour Transaction
+// --------------------------------------------------
+
+const createLabourTransaction = async (req, res, next) => {
+  try {
+    if (!req.user || !req.user.userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authenticated user information is missing",
+      });
+    }
+
+    const result = await createLabourTransactionService({
+      transactionData: req.body.transactionData || req.body,
+      createdBy: req.user.userId,
+    });
+
+    return res.status(201).json({
+      success: true,
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 // --------------------------------------------------
 // Helpers
@@ -116,6 +146,7 @@ const getLabourTransactionsByLabour = async (
 // --------------------------------------------------
 
 module.exports = {
+  createLabourTransaction,
   getLabourTransactions,
   getLabourTransactionById,
   getLabourTransactionsByLabour,

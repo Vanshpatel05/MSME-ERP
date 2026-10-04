@@ -39,9 +39,7 @@ class ApiClient {
     String endpoint, {
     bool authenticated = true,
   }) async {
-    final headers = <String, String>{
-      'Accept': 'application/json',
-    };
+    final headers = <String, String>{'Accept': 'application/json'};
 
     if (authenticated) {
       final token = await _tokenStorage.getToken();
@@ -90,9 +88,7 @@ class ApiClient {
     String endpoint, {
     bool authenticated = true,
   }) async {
-    final headers = <String, String>{
-      'Accept': 'application/json',
-    };
+    final headers = <String, String>{'Accept': 'application/json'};
 
     if (authenticated) {
       final token = await _tokenStorage.getToken();
@@ -118,17 +114,13 @@ class ApiClient {
 
       if (decoded is Map<String, dynamic>) {
         data = decoded;
+      } else if (decoded is List) {
+        data = {'success': true, 'data': decoded};
       } else {
-        data = {
-          'success': false,
-          'message': 'Invalid server response.',
-        };
+        data = {'success': false, 'message': 'Invalid server response.'};
       }
     } catch (_) {
-      data = {
-        'success': false,
-        'message': 'Unable to read server response.',
-      };
+      data = {'success': false, 'message': 'Unable to read server response.'};
     }
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -146,10 +138,7 @@ class ApiException implements Exception {
   final int statusCode;
   final String message;
 
-  ApiException({
-    required this.statusCode,
-    required this.message,
-  });
+  ApiException({required this.statusCode, required this.message});
 
   @override
   String toString() {

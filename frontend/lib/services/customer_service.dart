@@ -23,6 +23,49 @@ class CustomerService {
         .toList();
   }
 
+  Future<Map<String, dynamic>> createCustomer({
+    required String name,
+    String? phone,
+    String customerType = 'Retailer',
+    String? customerCode,
+  }) async {
+    final trimmedName = name.trim();
+
+    if (trimmedName.isEmpty) {
+      throw ApiException(
+        statusCode: 400,
+        message: 'Customer name is required.',
+      );
+    }
+
+    final normalizedCustomerType =
+        customerType.trim().isEmpty
+            ? 'Retailer'
+            : customerType.trim();
+
+    final payload = <String, dynamic>{
+      'customerCode': customerCode != null &&
+              customerCode.trim().isNotEmpty
+          ? customerCode.trim()
+          : 'DCD-CUST-${DateTime.now().millisecondsSinceEpoch}',
+      'name': trimmedName,
+      'customerType': normalizedCustomerType,
+      'status': 'active',
+    };
+
+    final cleanedPhone = phone?.trim() ?? '';
+    if (cleanedPhone.isNotEmpty) {
+      payload['phone'] = cleanedPhone;
+    }
+
+    final response = await _apiClient.post(
+      '/customers',
+      body: payload,
+    );
+
+    return Map<String, dynamic>.from(response);
+  }
+
   Future<Map<String, dynamic>> getCustomerById(
     String customerId,
   ) async {

@@ -5,10 +5,7 @@ import '../../services/sale_service.dart';
 class SaleDetailScreen extends StatefulWidget {
   final String saleId;
 
-  const SaleDetailScreen({
-    super.key,
-    required this.saleId,
-  });
+  const SaleDetailScreen({super.key, required this.saleId});
 
   @override
   State<SaleDetailScreen> createState() => _SaleDetailScreenState();
@@ -20,7 +17,6 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
   Map<String, dynamic>? _sale;
 
   List<Map<String, dynamic>> _saleItems = [];
-
   List<Map<String, dynamic>> _payments = [];
 
   double _paidAmount = 0;
@@ -53,26 +49,20 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     });
 
     try {
-      final result = await _saleService.getSaleById(
-        widget.saleId,
-      );
+      final result = await _saleService.getSaleById(widget.saleId);
 
       final saleData = result['sale'];
 
       if (saleData is! Map) {
-        throw Exception(
-          'Invalid sale data received from server.',
-        );
+        throw Exception('Invalid sale data received from server.');
       }
 
       final saleItemsData = result['saleItems'];
-
       final paymentsData = result['payments'];
 
       final paidAmountValue = result['paidAmount'];
 
-      final outstandingAmountValue =
-          result['outstandingAmount'];
+      final outstandingAmountValue = result['outstandingAmount'];
 
       if (!mounted) return;
 
@@ -81,30 +71,21 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
 
         _saleItems = saleItemsData is List
             ? saleItemsData
-                .whereType<Map>()
-                .map(
-                  (item) => Map<String, dynamic>.from(item),
-                )
-                .toList()
+                  .whereType<Map>()
+                  .map((item) => Map<String, dynamic>.from(item))
+                  .toList()
             : [];
 
         _payments = paymentsData is List
             ? paymentsData
-                .whereType<Map>()
-                .map(
-                  (payment) =>
-                      Map<String, dynamic>.from(payment),
-                )
-                .toList()
+                  .whereType<Map>()
+                  .map((payment) => Map<String, dynamic>.from(payment))
+                  .toList()
             : [];
 
-        _paidAmount = _toDouble(
-          paidAmountValue,
-        );
+        _paidAmount = _toDouble(paidAmountValue);
 
-        _outstandingAmount = _toDouble(
-          outstandingAmountValue,
-        );
+        _outstandingAmount = _toDouble(outstandingAmountValue);
 
         _isLoading = false;
       });
@@ -129,10 +110,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       return value.toDouble();
     }
 
-    return double.tryParse(
-          value.toString(),
-        ) ??
-        0;
+    return double.tryParse(value.toString()) ?? 0;
   }
 
   String _money(dynamic value) {
@@ -151,10 +129,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     return text.isEmpty ? '-' : text;
   }
 
-  String _mapString(
-    dynamic value,
-    List<String> keys,
-  ) {
+  String _mapString(dynamic value, List<String> keys) {
     if (value is! Map) {
       return '';
     }
@@ -174,50 +149,10 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     return '';
   }
 
-  dynamic _mapValue(
-    dynamic value,
-    List<String> keys,
-  ) {
-    if (value is! Map) {
-      return null;
-    }
-
-    for (final key in keys) {
-      if (value.containsKey(key) &&
-          value[key] != null) {
-        return value[key];
-      }
-    }
-
-    return null;
-  }
-
-  String _objectId(
-    dynamic value,
-  ) {
-    if (value is Map) {
-      return _mapString(
-        value,
-        [
-          '_id',
-          'id',
-        ],
-      );
-    }
-
-    if (value == null) {
-      return '';
-    }
-
-    return value.toString();
-  }
-
   String _formatDate(dynamic value) {
     if (value == null) return '-';
 
-    final date = DateTime.tryParse(
-      value.toString(),
-    );
+    final date = DateTime.tryParse(value.toString());
 
     if (date == null) {
       return value.toString();
@@ -235,102 +170,67 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
   // ===========================================================================
 
   String _customerName() {
-    final snapshotName =
-        _text(_sale?['customerName']);
+    final snapshotName = _text(_sale?['customerName']);
 
     if (snapshotName != '-') {
       return snapshotName;
     }
 
-    final customer =
-        _sale?['customerId'];
+    final customer = _sale?['customerId'];
 
-    final populatedName = _mapString(
-      customer,
-      [
-        'name',
-        'customerName',
-        'customer_name',
-      ],
-    );
+    final populatedName = _mapString(customer, [
+      'name',
+      'customerName',
+      'customer_name',
+    ]);
 
-    return populatedName.isNotEmpty
-        ? populatedName
-        : '-';
+    return populatedName.isNotEmpty ? populatedName : '-';
   }
 
   String _customerPhone() {
-    final snapshotPhone =
-        _text(_sale?['customerPhone']);
+    final snapshotPhone = _text(_sale?['customerPhone']);
 
     if (snapshotPhone != '-') {
       return snapshotPhone;
     }
 
-    final customer =
-        _sale?['customerId'];
+    final customer = _sale?['customerId'];
 
-    final populatedPhone = _mapString(
-      customer,
-      [
-        'phone',
-        'mobile',
-        'phoneNumber',
-        'contactPhone',
-      ],
-    );
+    final populatedPhone = _mapString(customer, [
+      'phone',
+      'mobile',
+      'phoneNumber',
+      'contactPhone',
+    ]);
 
-    return populatedPhone.isNotEmpty
-        ? populatedPhone
-        : 'Not provided';
+    return populatedPhone.isNotEmpty ? populatedPhone : 'Not provided';
   }
 
   String _customerCode() {
-    final customer =
-        _sale?['customerId'];
+    final customer = _sale?['customerId'];
 
-    final code = _mapString(
-      customer,
-      [
-        'customerCode',
-        'code',
-      ],
-    );
+    final code = _mapString(customer, ['customerCode', 'code']);
 
     return code.isNotEmpty ? code : '-';
+  }
+
+  String _customerType() {
+    final customer = _sale?['customerId'];
+    final type = _mapString(customer, ['customerType', 'type']);
+    return type.isEmpty ? '-' : type;
   }
 
   // ===========================================================================
   // BRANCH HELPERS
   // ===========================================================================
 
-  String _branchDisplay(
-    dynamic branch,
-  ) {
+  String _branchDisplay(dynamic branch) {
     if (branch is Map) {
-      final code = _mapString(
-        branch,
-        [
-          'code',
-          'branchCode',
-        ],
-      );
+      final code = _mapString(branch, ['code', 'branchCode']);
 
-      final name = _mapString(
-        branch,
-        [
-          'name',
-          'branchName',
-        ],
-      );
+      final name = _mapString(branch, ['name', 'branchName']);
 
-      final location = _mapString(
-        branch,
-        [
-          'location',
-          'address',
-        ],
-      );
+      final location = _mapString(branch, ['location', 'address']);
 
       if (code.isNotEmpty && location.isNotEmpty) {
         return '$code • $location';
@@ -357,38 +257,36 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       }
     }
 
-    final id = _objectId(branch);
-
-    return id.isEmpty ? '-' : id;
+    return '-';
   }
 
-  String _branchAddress(
-    dynamic branch,
-  ) {
+  String _branchAddress(dynamic branch) {
     if (branch is! Map) {
       return '';
     }
 
-    return _mapString(
-      branch,
-      [
-        'address',
-        'branchAddress',
-        'location',
-      ],
-    );
+    return _mapString(branch, ['address', 'branchAddress', 'location']);
+  }
+
+  String _siteDisplay(dynamic site) {
+    if (site is! Map) return '-';
+
+    final name = _mapString(site, ['siteName', 'name']);
+    final address = _mapString(site, ['siteAddress', 'address']);
+    if (name.isNotEmpty && address.isNotEmpty) return '$name, $address';
+    return name.isNotEmpty
+        ? name
+        : address.isNotEmpty
+        ? address
+        : '-';
   }
 
   // ===========================================================================
   // PRODUCT HELPERS
   // ===========================================================================
 
-  String _productName(
-    Map<String, dynamic> item,
-  ) {
-    final directName = _text(
-      item['productName'],
-    );
+  String _productName(Map<String, dynamic> item) {
+    final directName = _text(item['productName']);
 
     if (directName != '-') {
       return directName;
@@ -396,43 +294,25 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
 
     final product = item['productId'];
 
-    final populatedName = _mapString(
-      product,
-      [
-        'name',
-        'productName',
-        'product_name',
-      ],
-    );
+    final populatedName = _mapString(product, [
+      'name',
+      'productName',
+      'product_name',
+    ]);
 
-    return populatedName.isNotEmpty
-        ? populatedName
-        : 'Product';
+    return populatedName.isNotEmpty ? populatedName : 'Product';
   }
 
-  String _productCode(
-    Map<String, dynamic> item,
-  ) {
+  String _productCode(Map<String, dynamic> item) {
     final product = item['productId'];
 
-    final code = _mapString(
-      product,
-      [
-        'productCode',
-        'code',
-        'sku',
-      ],
-    );
+    final code = _mapString(product, ['productCode', 'code', 'sku']);
 
     return code;
   }
 
-  String _productUnit(
-    Map<String, dynamic> item,
-  ) {
-    final directUnit = _text(
-      item['unit'],
-    );
+  String _productUnit(Map<String, dynamic> item) {
+    final directUnit = _text(item['unit']);
 
     if (directUnit != '-') {
       return directUnit;
@@ -440,26 +320,16 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
 
     final product = item['productId'];
 
-    final populatedUnit = _mapString(
-      product,
-      [
-        'unit',
-        'unitName',
-      ],
-    );
+    final populatedUnit = _mapString(product, ['unit', 'unitName']);
 
-    return populatedUnit.isNotEmpty
-        ? populatedUnit
-        : '-';
+    return populatedUnit.isNotEmpty ? populatedUnit : '-';
   }
 
   // ===========================================================================
   // PAYMENT STATUS
   // ===========================================================================
 
-  Color _paymentStatusColor(
-    String status,
-  ) {
+  Color _paymentStatusColor(String status) {
     switch (status.toLowerCase()) {
       case 'paid':
         return Colors.green;
@@ -488,17 +358,10 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
         foregroundColor: Colors.white,
         title: const Text(
           'Invoice',
-          style: TextStyle(
-            fontWeight: FontWeight.w700,
-          ),
+          style: TextStyle(fontWeight: FontWeight.w700),
         ),
         actions: [
-          IconButton(
-            onPressed: _loadSale,
-            icon: const Icon(
-              Icons.refresh,
-            ),
-          ),
+          IconButton(onPressed: _loadSale, icon: const Icon(Icons.refresh)),
         ],
       ),
       body: _buildBody(),
@@ -507,9 +370,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(),
-      );
+      return const Center(child: CircularProgressIndicator());
     }
 
     if (_errorMessage != null) {
@@ -519,31 +380,16 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.error_outline,
-                size: 48,
-                color: Colors.red,
-              ),
+              const Icon(Icons.error_outline, size: 48, color: Colors.red),
               const SizedBox(height: 12),
               const Text(
                 'Unable to load invoice',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 8),
-              Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-              ),
+              Text(_errorMessage!, textAlign: TextAlign.center),
               const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: _loadSale,
-                child: const Text(
-                  'Retry',
-                ),
-              ),
+              ElevatedButton(onPressed: _loadSale, child: const Text('Retry')),
             ],
           ),
         ),
@@ -551,11 +397,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     }
 
     if (_sale == null) {
-      return const Center(
-        child: Text(
-          'Sale not found.',
-        ),
-      );
+      return const Center(child: Text('Sale not found.'));
     }
 
     return RefreshIndicator(
@@ -585,11 +427,9 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
   // ===========================================================================
 
   Widget _buildInvoiceHeader() {
-    final invoiceNumber =
-        _text(_sale!['invoiceNumber']);
+    final invoiceNumber = _text(_sale!['invoiceNumber']);
 
-    final saleDate =
-        _formatDate(_sale!['saleDate']);
+    final saleDate = _formatDate(_sale!['saleDate']);
 
     return _sectionCard(
       title: 'DIPIKA CEMENT DEPO',
@@ -610,19 +450,8 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
           const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(
-                child: _infoColumn(
-                  'Invoice No.',
-                  invoiceNumber,
-                ),
-              ),
-              Expanded(
-                child: _infoColumn(
-                  'Date',
-                  saleDate,
-                  alignEnd: true,
-                ),
-              ),
+              Expanded(child: _infoColumn('Invoice No.', invoiceNumber)),
+              Expanded(child: _infoColumn('Date', saleDate, alignEnd: true)),
             ],
           ),
         ],
@@ -630,28 +459,17 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     );
   }
 
-  Widget _infoColumn(
-    String label,
-    String value, {
-    bool alignEnd = false,
-  }) {
+  Widget _infoColumn(String label, String value, {bool alignEnd = false}) {
     return Column(
       crossAxisAlignment: alignEnd
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
       children: [
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 12,
-            color: tertiaryColor,
-          ),
-        ),
+        Text(label, style: const TextStyle(fontSize: 12, color: tertiaryColor)),
         const SizedBox(height: 4),
         Text(
           value,
-          textAlign:
-              alignEnd ? TextAlign.end : TextAlign.start,
+          textAlign: alignEnd ? TextAlign.end : TextAlign.start,
           style: const TextStyle(
             fontWeight: FontWeight.w700,
             color: primaryColor,
@@ -666,51 +484,24 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
   // ===========================================================================
 
   Widget _buildCustomerCard() {
-    final customer =
-        _sale!['customerId'];
+    final site = _sale!['siteId'];
 
-    final customerId =
-        _objectId(customer);
-
-    final site =
-        _sale!['siteId'];
-
-    final siteName = _mapString(
-      site,
-      [
-        'siteName',
-        'name',
-      ],
-    );
+    final siteName = _mapString(site, ['siteName', 'name']);
 
     return _sectionCard(
       title: 'Customer',
       icon: Icons.person_outline,
       child: Column(
         children: [
-          _detailRow(
-            'Name',
-            _customerName(),
-          ),
-          _detailRow(
-            'Phone',
-            _customerPhone(),
-          ),
+          _detailRow('Name', _customerName()),
+          _detailRow('Phone', _customerPhone()),
+          _detailRow('Customer Type', _customerType()),
           if (_customerCode() != '-')
-            _detailRow(
-              'Customer Code',
-              _customerCode(),
-            ),
-          if (customerId.isNotEmpty)
-            _detailRow(
-              'Customer ID',
-              customerId,
-            ),
-          if (siteName.isNotEmpty)
-            _detailRow(
-              'Site',
-              siteName,
-            ),
+            _detailRow('Customer Code', _customerCode()),
+          if (site is Map)
+            _detailRow('Site', _siteDisplay(site))
+          else if (siteName.isNotEmpty)
+            _detailRow('Site', siteName),
         ],
       ),
     );
@@ -721,51 +512,24 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
   // ===========================================================================
 
   Widget _buildBranchCard() {
-    final sellingBranch =
-        _sale!['sellingBranchId'];
+    final sellingBranch = _sale!['sellingBranchId'];
 
-    final fulfillmentBranch =
-        _sale!['fulfillmentBranchId'];
+    final fulfillmentBranch = _sale!['fulfillmentBranchId'];
 
-    final notes =
-        _text(_sale!['notes']);
+    final notes = _text(_sale!['notes']);
 
     return _sectionCard(
       title: 'Branch Details',
       icon: Icons.store_outlined,
       child: Column(
         children: [
-          _detailRow(
-            'Selling Branch',
-            _branchDisplay(
-              sellingBranch,
-            ),
-          ),
+          _detailRow('Selling Branch', _branchDisplay(sellingBranch)),
           if (_branchAddress(sellingBranch).isNotEmpty)
-            _detailRow(
-              'Selling Address',
-              _branchAddress(
-                sellingBranch,
-              ),
-            ),
-          _detailRow(
-            'Fulfillment Branch',
-            _branchDisplay(
-              fulfillmentBranch,
-            ),
-          ),
+            _detailRow('Selling Address', _branchAddress(sellingBranch)),
+          _detailRow('Fulfillment Branch', _branchDisplay(fulfillmentBranch)),
           if (_branchAddress(fulfillmentBranch).isNotEmpty)
-            _detailRow(
-              'Delivery Address',
-              _branchAddress(
-                fulfillmentBranch,
-              ),
-            ),
-          if (notes != '-')
-            _detailRow(
-              'Sale Notes',
-              notes,
-            ),
+            _detailRow('Delivery Address', _branchAddress(fulfillmentBranch)),
+          if (notes != '-') _detailRow('Sale Notes', notes),
         ],
       ),
     );
@@ -782,65 +546,42 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       child: _saleItems.isEmpty
           ? const Padding(
               padding: EdgeInsets.all(8),
-              child: Text(
-                'No sale items found.',
-              ),
+              child: Text('No sale items found.'),
             )
           : Column(
               children: [
-                for (int i = 0;
-                    i < _saleItems.length;
-                    i++) ...[
-                  _buildItem(
-                    _saleItems[i],
-                    i + 1,
-                  ),
-                  if (i != _saleItems.length - 1)
-                    const Divider(
-                      height: 24,
-                    ),
+                for (int i = 0; i < _saleItems.length; i++) ...[
+                  _buildItem(_saleItems[i], i + 1),
+                  if (i != _saleItems.length - 1) const Divider(height: 24),
                 ],
               ],
             ),
     );
   }
 
-  Widget _buildItem(
-    Map<String, dynamic> item,
-    int index,
-  ) {
-    final productName =
-        _productName(item);
+  Widget _buildItem(Map<String, dynamic> item, int index) {
+    final productName = _productName(item);
 
-    final productCode =
-        _productCode(item);
+    final productCode = _productCode(item);
 
-    final unit =
-        _productUnit(item);
+    final unit = _productUnit(item);
 
-    final quantity =
-        _toDouble(item['quantity']);
+    final quantity = _toDouble(item['quantity']);
 
-    final sellingPrice =
-        _toDouble(item['sellingPrice']);
+    final sellingPrice = _toDouble(item['sellingPrice']);
 
-    final lineTotal =
-        _toDouble(item['lineTotal']);
+    final lineTotal = _toDouble(item['lineTotal']);
 
     return Row(
-      crossAxisAlignment:
-          CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Container(
           width: 30,
           height: 30,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: secondaryColor.withValues(
-              alpha: 0.1,
-            ),
-            borderRadius:
-                BorderRadius.circular(8),
+            color: secondaryColor.withValues(alpha: 0.1),
+            borderRadius: BorderRadius.circular(8),
           ),
           child: Text(
             '$index',
@@ -853,8 +594,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
         const SizedBox(width: 12),
         Expanded(
           child: Column(
-            crossAxisAlignment:
-                CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 productName,
@@ -867,20 +607,14 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
                 const SizedBox(height: 2),
                 Text(
                   productCode,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: tertiaryColor,
-                  ),
+                  style: const TextStyle(fontSize: 11, color: tertiaryColor),
                 ),
               ],
               const SizedBox(height: 5),
               Text(
                 '${_formatQuantity(quantity)} '
                 '$unit × ${_money(sellingPrice)}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: tertiaryColor,
-                ),
+                style: const TextStyle(fontSize: 13, color: tertiaryColor),
               ),
             ],
           ),
@@ -897,9 +631,7 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     );
   }
 
-  String _formatQuantity(
-    double value,
-  ) {
+  String _formatQuantity(double value) {
     if (value == value.roundToDouble()) {
       return value.toInt().toString();
     }
@@ -917,41 +649,15 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       icon: Icons.receipt_long_outlined,
       child: Column(
         children: [
-          _amountRow(
-            'Subtotal',
-            _money(_sale!['subtotal']),
-          ),
-          _amountRow(
-            'Discount',
-            '- ${_money(_sale!['discount'])}',
-          ),
-          _amountRow(
-            'Taxable Amount',
-            _money(_sale!['taxableAmount']),
-          ),
-          _amountRow(
-            'CGST',
-            _money(_sale!['cgstAmount']),
-          ),
-          _amountRow(
-            'SGST',
-            _money(_sale!['sgstAmount']),
-          ),
-          _amountRow(
-            'IGST',
-            _money(_sale!['igstAmount']),
-          ),
-          _amountRow(
-            'Tax',
-            _money(_sale!['taxAmount']),
-          ),
-          _amountRow(
-            'Delivery Charges',
-            _money(_sale!['deliveryCharges']),
-          ),
-          const Divider(
-            height: 24,
-          ),
+          _amountRow('Subtotal', _money(_sale!['subtotal'])),
+          _amountRow('Discount', '- ${_money(_sale!['discount'])}'),
+          _amountRow('Taxable Amount', _money(_sale!['taxableAmount'])),
+          _amountRow('CGST', _money(_sale!['cgstAmount'])),
+          _amountRow('SGST', _money(_sale!['sgstAmount'])),
+          _amountRow('IGST', _money(_sale!['igstAmount'])),
+          _amountRow('Tax', _money(_sale!['taxAmount'])),
+          _amountRow('Delivery Charges', _money(_sale!['deliveryCharges'])),
+          const Divider(height: 24),
           _amountRow(
             'Grand Total',
             _money(_sale!['totalAmount']),
@@ -967,46 +673,30 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
   // ===========================================================================
 
   Widget _buildPaymentCard() {
-    final paymentType =
-        _text(_sale!['paymentType']);
+    final paymentType = _text(_sale!['paymentType']);
 
-    final paymentStatus =
-        _text(_sale!['paymentStatus']);
+    final paymentStatus = _text(_sale!['paymentStatus']);
 
-    final statusColor =
-        _paymentStatusColor(paymentStatus);
+    final statusColor = _paymentStatusColor(paymentStatus);
 
     return _sectionCard(
       title: 'Payment',
       icon: Icons.payments_outlined,
       child: Column(
         children: [
-          _detailRow(
-            'Payment Type',
-            paymentType.toUpperCase(),
-          ),
+          _detailRow('Payment Type', paymentType.toUpperCase()),
           Row(
-            mainAxisAlignment:
-                MainAxisAlignment.spaceBetween,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Status',
-                style: TextStyle(
-                  color: tertiaryColor,
-                ),
-              ),
+              const Text('Status', style: TextStyle(color: tertiaryColor)),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(
+                padding: const EdgeInsets.symmetric(
                   horizontal: 10,
                   vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: statusColor.withValues(
-                    alpha: 0.1,
-                  ),
-                  borderRadius:
-                      BorderRadius.circular(20),
+                  color: statusColor.withValues(alpha: 0.1),
+                  borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   paymentStatus.toUpperCase(),
@@ -1020,13 +710,72 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
             ],
           ),
           const SizedBox(height: 12),
-          _amountRow(
-            'Paid Amount',
-            _money(_paidAmount),
+          _amountRow('Paid Amount', _money(_paidAmount)),
+          _amountRow('Outstanding', _money(_outstandingAmount)),
+          const Divider(height: 24),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Payment History',
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: primaryColor,
+              ),
+            ),
           ),
-          _amountRow(
-            'Outstanding',
-            _money(_outstandingAmount),
+          const SizedBox(height: 10),
+          if (_payments.isEmpty)
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'No payments recorded.',
+                style: TextStyle(color: tertiaryColor),
+              ),
+            )
+          else
+            ..._payments.map(_buildPaymentHistoryRow),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPaymentHistoryRow(Map<String, dynamic> payment) {
+    final branch = payment['branchId'];
+    final branchName = branch is Map ? _branchDisplay(branch) : '';
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.payments_outlined, size: 18, color: secondaryColor),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${_formatDate(payment['paymentDate'])} • ${_text(payment['paymentMode']).toUpperCase()}',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: primaryColor,
+                  ),
+                ),
+                if (branchName.isNotEmpty)
+                  Text(
+                    branchName,
+                    style: const TextStyle(fontSize: 12, color: tertiaryColor),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            _money(payment['amount']),
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              color: primaryColor,
+            ),
           ),
         ],
       ),
@@ -1046,29 +795,21 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius:
-            BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(
-              alpha: 0.04,
-            ),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 8,
             offset: const Offset(0, 3),
           ),
         ],
       ),
       child: Column(
-        crossAxisAlignment:
-            CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(
-                icon,
-                size: 20,
-                color: secondaryColor,
-              ),
+              Icon(icon, size: 20, color: secondaryColor),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1089,24 +830,14 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     );
   }
 
-  Widget _detailRow(
-    String label,
-    String value,
-  ) {
+  Widget _detailRow(String label, String value) {
     return Padding(
-      padding:
-          const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: 12),
       child: Row(
-        crossAxisAlignment:
-            CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: tertiaryColor,
-              ),
-            ),
+            child: Text(label, style: const TextStyle(color: tertiaryColor)),
           ),
           const SizedBox(width: 16),
           Flexible(
@@ -1124,38 +855,26 @@ class _SaleDetailScreenState extends State<SaleDetailScreen> {
     );
   }
 
-  Widget _amountRow(
-    String label,
-    String value, {
-    bool isTotal = false,
-  }) {
+  Widget _amountRow(String label, String value, {bool isTotal = false}) {
     return Padding(
-      padding:
-          const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 10),
       child: Row(
-        mainAxisAlignment:
-            MainAxisAlignment.spaceBetween,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
             label,
             style: TextStyle(
-              fontSize:
-                  isTotal ? 16 : 14,
-              fontWeight: isTotal
-                  ? FontWeight.w800
-                  : FontWeight.w500,
+              fontSize: isTotal ? 16 : 14,
+              fontWeight: isTotal ? FontWeight.w800 : FontWeight.w500,
               color: tertiaryColor,
             ),
           ),
           Text(
             value,
             style: TextStyle(
-              fontSize:
-                  isTotal ? 18 : 14,
+              fontSize: isTotal ? 18 : 14,
               fontWeight: FontWeight.w800,
-              color: isTotal
-                  ? secondaryColor
-                  : primaryColor,
+              color: isTotal ? secondaryColor : primaryColor,
             ),
           ),
         ],

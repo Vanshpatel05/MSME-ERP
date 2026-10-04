@@ -75,8 +75,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           customer.phone.contains(search);
 
       final matchesFilter =
-          _selectedFilter == 'ALL' ||
-          customer.type == _selectedFilter;
+          _selectedFilter == 'ALL' || customer.type == _selectedFilter;
 
       return matchesSearch && matchesFilter;
     }).toList();
@@ -85,7 +84,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
   double get _totalOutstanding {
     return _customers.fold(
       0,
-      (total, customer) => total + customer.outstanding,
+      (total, customer) =>
+          total + (customer.outstanding > 0 ? customer.outstanding : 0),
     );
   }
 
@@ -103,9 +103,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
         icon: const Icon(Icons.person_add_alt_1),
         label: const Text(
           'Add Customer',
-          style: TextStyle(
-            fontWeight: FontWeight.w600,
-          ),
+          style: TextStyle(fontWeight: FontWeight.w600),
         ),
       ),
     );
@@ -119,11 +117,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
       titleSpacing: 16,
       title: const Row(
         children: [
-          Icon(
-            Icons.people,
-            color: secondaryColor,
-            size: 25,
-          ),
+          Icon(Icons.people, color: secondaryColor, size: 25),
           SizedBox(width: 9),
           Text(
             'Customers',
@@ -139,10 +133,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
         IconButton(
           onPressed: _loadCustomers,
           tooltip: 'Refresh customers',
-          icon: const Icon(
-            Icons.refresh,
-            color: primaryColor,
-          ),
+          icon: const Icon(Icons.refresh, color: primaryColor),
         ),
         const SizedBox(width: 6),
       ],
@@ -158,9 +149,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           padding: EdgeInsets.all(isWide ? 24 : 12),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(
-                maxWidth: 1200,
-              ),
+              constraints: const BoxConstraints(maxWidth: 1200),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -219,10 +208,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 SizedBox(height: 5),
                 Text(
                   'Total receivables',
-                  style: TextStyle(
-                    color: Colors.white54,
-                    fontSize: 11,
-                  ),
+                  style: TextStyle(color: Colors.white54, fontSize: 11),
                 ),
               ],
             ),
@@ -248,14 +234,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
       },
       decoration: InputDecoration(
         hintText: 'Search customer by name or phone',
-        hintStyle: const TextStyle(
-          color: Color(0xFFA0A9B4),
-          fontSize: 13,
-        ),
-        prefixIcon: const Icon(
-          Icons.search,
-          color: tertiaryColor,
-        ),
+        hintStyle: const TextStyle(color: Color(0xFFA0A9B4), fontSize: 13),
+        prefixIcon: const Icon(Icons.search, color: tertiaryColor),
         suffixIcon: _searchController.text.isEmpty
             ? null
             : IconButton(
@@ -271,23 +251,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
         enabledBorder: _inputBorder(),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(
-            color: secondaryColor,
-            width: 1.5,
-          ),
+          borderSide: const BorderSide(color: secondaryColor, width: 1.5),
         ),
       ),
     );
   }
 
   Widget _buildFilters() {
-    const filters = [
-      'ALL',
-      'RETAILER',
-      'DEALER',
-      'CONTRACTOR',
-      'WALK-IN',
-    ];
+    const filters = ['ALL', 'RETAILER', 'DEALER', 'CONTRACTOR', 'WALK-IN'];
 
     return SizedBox(
       height: 40,
@@ -306,17 +277,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
               });
             },
             child: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: 16,
-                vertical: 10,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
                 color: selected ? secondaryColor : Colors.white,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: selected
-                      ? secondaryColor
-                      : const Color(0xFFE2E8F0),
+                  color: selected ? secondaryColor : const Color(0xFFE2E8F0),
                 ),
               ),
               child: Text(
@@ -368,16 +334,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Widget _buildLoadingState() {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 20,
-        vertical: 55,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 55),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: const Color(0xFFE2E8F0),
-        ),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: const Column(
         children: [
@@ -405,24 +366,15 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Widget _buildErrorState() {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 20,
-        vertical: 45,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 45),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: const Color(0xFFE2E8F0),
-        ),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         children: [
-          const Icon(
-            Icons.cloud_off_outlined,
-            color: tertiaryColor,
-            size: 45,
-          ),
+          const Icon(Icons.cloud_off_outlined, color: tertiaryColor, size: 45),
           const SizedBox(height: 12),
           const Text(
             'Unable to load customers',
@@ -436,10 +388,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           Text(
             _errorMessage ?? 'Something went wrong.',
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: tertiaryColor,
-              fontSize: 12,
-            ),
+            style: const TextStyle(color: tertiaryColor, fontSize: 12),
           ),
           const SizedBox(height: 18),
           ElevatedButton.icon(
@@ -464,9 +413,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: const Color(0xFFE2E8F0),
-        ),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(9),
@@ -527,9 +474,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                         ? _formatCurrency(customer.outstanding)
                         : '₹ 0',
                     style: TextStyle(
-                      color: hasOutstanding
-                          ? secondaryColor
-                          : tertiaryColor,
+                      color: hasOutstanding ? secondaryColor : tertiaryColor,
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
                     ),
@@ -537,18 +482,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   const SizedBox(height: 4),
                   Text(
                     hasOutstanding ? 'Outstanding' : 'No due',
-                    style: const TextStyle(
-                      color: tertiaryColor,
-                      fontSize: 10,
-                    ),
+                    style: const TextStyle(color: tertiaryColor, fontSize: 10),
                   ),
                 ],
               ),
               const SizedBox(width: 5),
-              const Icon(
-                Icons.chevron_right,
-                color: tertiaryColor,
-              ),
+              const Icon(Icons.chevron_right, color: tertiaryColor),
             ],
           ),
         ),
@@ -557,8 +496,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   Widget _buildCustomerAvatar(String name) {
-    final firstLetter =
-        name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final firstLetter = name.isNotEmpty ? name[0].toUpperCase() : '?';
 
     return CircleAvatar(
       radius: 23,
@@ -576,10 +514,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Widget _buildTypeBadge(String type) {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 7,
-        vertical: 3,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: const Color(0xFFF1F5F9),
         borderRadius: BorderRadius.circular(5),
@@ -597,24 +532,15 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   Widget _buildEmptyState() {
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: 20,
-        vertical: 55,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 55),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: const Color(0xFFE2E8F0),
-        ),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: const Column(
         children: [
-          Icon(
-            Icons.person_search_outlined,
-            color: tertiaryColor,
-            size: 45,
-          ),
+          Icon(Icons.person_search_outlined, color: tertiaryColor, size: 45),
           SizedBox(height: 12),
           Text(
             'No customers found',
@@ -628,10 +554,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           Text(
             'Try another name, phone number, or filter.',
             textAlign: TextAlign.center,
-            style: TextStyle(
-              color: tertiaryColor,
-              fontSize: 12,
-            ),
+            style: TextStyle(color: tertiaryColor, fontSize: 12),
           ),
         ],
       ),
@@ -642,9 +565,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => CustomerProfileScreen(
-          customerId: customer.id,
-        ),
+        builder: (context) => CustomerProfileScreen(customerId: customer.id),
       ),
     );
   }
@@ -652,9 +573,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   void _addCustomer() {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text(
-          'Add Customer form will be implemented next.',
-        ),
+        content: Text('Add Customer form will be implemented next.'),
       ),
     );
   }
@@ -662,9 +581,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   OutlineInputBorder _inputBorder() {
     return OutlineInputBorder(
       borderRadius: BorderRadius.circular(8),
-      borderSide: const BorderSide(
-        color: Color(0xFFE2E8F0),
-      ),
+      borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
     );
   }
 
@@ -693,8 +610,7 @@ class _Customer {
       id: json['_id']?.toString() ?? '',
       name: json['name']?.toString() ?? 'Unnamed Customer',
       phone: json['phone']?.toString() ?? '',
-      type: json['customerType']?.toString().toUpperCase() ??
-          'CUSTOMER',
+      type: json['customerType']?.toString().toUpperCase() ?? 'CUSTOMER',
       outstanding: _parseAmount(json['outstanding']),
     );
   }
@@ -711,4 +627,3 @@ class _Customer {
     return double.tryParse(value.toString()) ?? 0;
   }
 }
-
