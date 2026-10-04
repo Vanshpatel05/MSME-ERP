@@ -1,4 +1,5 @@
 import '../core/network/api_client.dart';
+import '../core/network/api_exception.dart';
 
 class CustomerService {
   final ApiClient _apiClient = ApiClient();
@@ -6,7 +7,7 @@ class CustomerService {
   Future<List<Map<String, dynamic>>> getCustomers() async {
     final response = await _apiClient.get('/customers');
 
-    final data = response['data'];
+    final data = response is List ? response : (response is Map && response.containsKey('data') ? response['data'] : response);
 
     if (data is! List) {
       throw ApiException(
@@ -15,11 +16,16 @@ class CustomerService {
       );
     }
 
+    final seen = <String>{};
     return data
         .whereType<Map>()
         .map(
           (customer) => Map<String, dynamic>.from(customer),
         )
+        .where((c) {
+          final id = (c['_id'] ?? c['id'])?.toString() ?? '';
+          return id.isEmpty || seen.add(id);
+        })
         .toList();
   }
 
@@ -80,7 +86,7 @@ class CustomerService {
       '/customers/$customerId',
     );
 
-    final data = response['data'];
+    final data = (response is Map && response.containsKey('data')) ? response['data'] : response;
 
     if (data is! Map) {
       throw ApiException(

@@ -1,11 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/utils/decimal_utils.dart';
 import '../../services/branch_service.dart';
 import '../../services/customer_service.dart';
 import '../../services/customer_site_service.dart';
 import '../../services/inventory_service.dart';
 import '../../services/product_service.dart';
 import '../../services/sale_service.dart';
+import '../../widgets/responsive_field_row.dart';
 
 class CreateSaleScreen extends StatefulWidget {
   const CreateSaleScreen({super.key});
@@ -34,20 +38,11 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   // GST & DELIVERY CONTROLLERS
   // ---------------------------------------------------------------------------
 
-  final TextEditingController _cgstController = TextEditingController(
-    text: '0',
-  );
-
-  final TextEditingController _sgstController = TextEditingController(
-    text: '0',
-  );
-
-  final TextEditingController _igstController = TextEditingController(
-    text: '0',
-  );
-
   final TextEditingController _deliveryChargesController =
-      TextEditingController(text: '0');
+      TextEditingController();
+
+  final TextEditingController _deliveryAddressController =
+      TextEditingController();
 
   // ---------------------------------------------------------------------------
   // SERVICES
@@ -74,9 +69,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
 
   final TextEditingController _priceController = TextEditingController();
 
-  final TextEditingController _discountController = TextEditingController(
-    text: '0',
-  );
+  final TextEditingController _discountController = TextEditingController();
 
   final TextEditingController _newCustomerNameController =
       TextEditingController();
@@ -87,6 +80,26 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   final TextEditingController _walkInNameController = TextEditingController();
 
   final TextEditingController _walkInPhoneController = TextEditingController();
+
+  // UPI Payment Controllers
+  final TextEditingController _upiReferenceController =
+      TextEditingController();
+
+  final TextEditingController _upiNotesController = TextEditingController();
+
+  // Partial Payment (for Credit)
+  bool _enablePartialPayment = false;
+  final TextEditingController _partialAmountController =
+      TextEditingController();
+  String _partialPaymentMode = 'cash';
+  final TextEditingController _partialReferenceController =
+      TextEditingController();
+  final TextEditingController _partialNotesController =
+      TextEditingController();
+
+  // Round Off
+  bool _enableRoundOff = true;
+  bool _roundToNearestRupee = false;
 
   // ---------------------------------------------------------------------------
   // DATA
@@ -164,13 +177,29 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     _customerController.addListener(_onCustomerSearchChanged);
     _productController.addListener(_onProductSearchChanged);
     _discountController.addListener(_refreshSaleSummary);
-    _cgstController.addListener(_refreshSaleSummary);
-    _sgstController.addListener(_refreshSaleSummary);
-    _igstController.addListener(_refreshSaleSummary);
     _deliveryChargesController.addListener(_refreshSaleSummary);
     _loadCustomers();
     _loadProducts();
-    _loadBranches();
+    _loadDefaultBranch().then((_) {
+      _loadBranches();
+    });
+  }
+
+  Future<void> _loadDefaultBranch() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final defaultBranch = prefs.getString('selected_branch_id');
+      if (defaultBranch != null && defaultBranch.isNotEmpty) {
+        if (mounted) {
+          setState(() {
+            _sellingBranchId = defaultBranch;
+            _fulfillmentBranchId = defaultBranch;
+          });
+        }
+      }
+    } catch (_) {
+      // Ignore if SharedPreferences fails
+    }
   }
 
   @override
@@ -183,14 +212,17 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     _quantityController.dispose();
     _priceController.dispose();
     _discountController.dispose();
-    _cgstController.dispose();
-    _sgstController.dispose();
-    _igstController.dispose();
     _deliveryChargesController.dispose();
+    _deliveryAddressController.dispose();
     _newCustomerNameController.dispose();
     _newCustomerPhoneController.dispose();
     _walkInNameController.dispose();
     _walkInPhoneController.dispose();
+    _upiReferenceController.dispose();
+    _upiNotesController.dispose();
+    _partialAmountController.dispose();
+    _partialReferenceController.dispose();
+    _partialNotesController.dispose();
 
     super.dispose();
   }
@@ -212,8 +244,14 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
 
       if (!mounted) return;
 
+      final seen = <String>{};
+      final deduplicated = customers.where((c) {
+        final id = _customerId(c);
+        return id.isEmpty || seen.add(id);
+      }).toList();
+
       setState(() {
-        _customers = customers;
+        _customers = deduplicated;
         _isCustomersLoading = false;
       });
     } catch (error) {
@@ -457,7 +495,9 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       _selectedProduct = product;
       _showProductSuggestions = false;
       _productController.text = _productName(product);
-      _priceController.text = price.toStringAsFixed(2);
+      _priceController.text = price == price.toInt()
+          ? price.toInt().toString()
+          : price.toString();
       _quantityController.text = '1';
     });
   }
@@ -519,6 +559,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
             unit: _productUnit(_selectedProduct!),
             quantity: quantity,
             sellingPrice: price,
+            gstRate: _productGstRate(_selectedProduct!),
           ),
         );
       }
@@ -792,9 +833,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                       _buildPaymentSection(),
                       const SizedBox(height: 12),
                       _buildDeliverySection(),
-                      const SizedBox(height: 18),
-                      _buildFinishButton(),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 24),
                     ],
                   ),
                 ),
@@ -803,6 +842,29 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
 
             return content;
           },
+        ),
+      ),
+      bottomNavigationBar: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border(top: BorderSide(color: borderColor, width: 1)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.04),
+              blurRadius: 8,
+              offset: const Offset(0, -3),
+            ),
+          ],
+        ),
+        child: SafeArea(
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1100),
+              child: _buildFinishButton(),
+            ),
+          ),
         ),
       ),
     );
@@ -931,37 +993,44 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           const SizedBox(height: 10),
 
           // Customer type choices
-          Wrap(
-            spacing: 7,
-            runSpacing: 7,
+          Row(
             children: [
-              _customerModeChoice(
-                label: 'Existing',
-                selected:
-                    _selectedCustomer != null && !_isNewCustomer && !_isWalkIn,
-                onTap: () {
-                  setState(() {
-                    _isNewCustomer = false;
-                    _isWalkIn = false;
-                  });
-                },
+              Expanded(
+                child: _customerModeChoice(
+                  label: 'Existing',
+                  selected:
+                      _selectedCustomer != null && !_isNewCustomer && !_isWalkIn,
+                  onTap: () {
+                    setState(() {
+                      _isNewCustomer = false;
+                      _isWalkIn = false;
+                    });
+                  },
+                ),
               ),
-              _customerModeChoice(
-                label: 'New Customer',
-                selected: _isNewCustomer,
-                onTap: _setNewCustomer,
+              const SizedBox(width: 8),
+              Expanded(
+                child: _customerModeChoice(
+                  label: 'New Customer',
+                  selected: _isNewCustomer,
+                  onTap: _setNewCustomer,
+                ),
               ),
-              _customerModeChoice(
-                label: 'Walk-in',
-                selected: _isWalkIn,
-                onTap: _setWalkIn,
+              const SizedBox(width: 8),
+              Expanded(
+                child: _customerModeChoice(
+                  label: 'Walk-in',
+                  selected: _isWalkIn,
+                  onTap: _setWalkIn,
+                ),
               ),
             ],
           ),
 
           const SizedBox(height: 10),
 
-          if (!_isNewCustomer && !_isWalkIn) _buildExistingCustomerInput(),
+          if (!_isNewCustomer && !_isWalkIn && _selectedCustomer == null)
+            _buildExistingCustomerInput(),
 
           if (_isNewCustomer) _buildNewCustomerForm(),
 
@@ -1227,7 +1296,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
         ),
         const SizedBox(height: 8),
         _infoBox(
-          'For Credit and COD sales, this customer is created automatically and used immediately for the sale.',
+          'This customer will be created automatically and linked to this sale.',
         ),
       ],
     );
@@ -1330,6 +1399,11 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
 
               setState(() {
                 _selectedSite = site;
+                final siteAddress =
+                    site['siteAddress']?.toString().trim() ?? '';
+                if (siteAddress.isNotEmpty) {
+                  _deliveryAddressController.text = siteAddress;
+                }
               });
             },
           ),
@@ -1718,7 +1792,6 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                 child: _compactField(
                   controller: _quantityController,
                   label: 'Quantity',
-                  hint: '1',
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
@@ -1729,7 +1802,6 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                 child: _compactField(
                   controller: _priceController,
                   label: 'Selling Price',
-                  hint: '0.00',
                   keyboardType: const TextInputType.numberWithOptions(
                     decimal: true,
                   ),
@@ -1903,40 +1975,48 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
             ],
           ),
           const SizedBox(height: 9),
-          Row(
-            children: [
-              Expanded(
-                child: _numberEditor(
-                  label: 'Quantity',
-                  value: item.quantity,
-                  onChanged: (value) {
-                    if (value == null || value <= 0) return;
+          ResponsiveFieldRow(
+            breakpoint: 520,
+            spacing: 8,
+            fields: [
+              _numberEditor(
+                label: 'Quantity',
+                value: item.quantity,
+                onChanged: (value) {
+                  if (value == null || value <= 0) return;
 
-                    setState(() {
-                      _saleItems[index] = item.copyWith(quantity: value);
-                    });
-                  },
-                ),
+                  setState(() {
+                    _saleItems[index] = item.copyWith(quantity: value);
+                  });
+                },
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _numberEditor(
-                  label: 'Price',
-                  value: item.sellingPrice,
-                  onChanged: (value) {
-                    if (value == null || value < 0) return;
+              _numberEditor(
+                label: 'Price',
+                value: item.sellingPrice,
+                onChanged: (value) {
+                  if (value == null || value < 0) return;
 
-                    setState(() {
-                      _saleItems[index] = item.copyWith(sellingPrice: value);
-                    });
-                  },
-                ),
+                  setState(() {
+                    _saleItems[index] = item.copyWith(sellingPrice: value);
+                  });
+                },
+              ),
+              _numberEditor(
+                label: 'GST %',
+                value: item.gstRate,
+                onChanged: (value) {
+                  if (value == null || value < 0) return;
+                  setState(() {
+                    _saleItems[index] = item.copyWith(gstRate: value);
+                  });
+                },
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            runSpacing: 4,
             children: [
               const Text(
                 'Line Total',
@@ -2093,27 +2173,23 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     return value < 0 ? 0 : value;
   }
 
-  double get _cgstAmount {
-    final value = double.tryParse(_cgstController.text.trim()) ?? 0;
-
-    return value < 0 ? 0 : value;
-  }
-
-  double get _sgstAmount {
-    final value = double.tryParse(_sgstController.text.trim()) ?? 0;
-
-    return value < 0 ? 0 : value;
-  }
-
-  double get _igstAmount {
-    final value = double.tryParse(_igstController.text.trim()) ?? 0;
-
-    return value < 0 ? 0 : value;
-  }
-
   double get _totalGst {
-    return _cgstAmount + _sgstAmount + _igstAmount;
+    if (_subtotal == 0) return 0.0;
+    double total = 0;
+    for (final item in _saleItems) {
+      final exclusivePrice = item.sellingPrice / (1 + (item.gstRate / 100));
+      double itemTaxable = exclusivePrice * item.quantity;
+      if (_discount > 0 && _subtotal > 0) {
+        final ratio = itemTaxable / _subtotal;
+        itemTaxable -= (_discount * ratio);
+      }
+      total += itemTaxable * (item.gstRate / 100);
+    }
+    return total;
   }
+
+  double get _cgstAmount => _totalGst / 2;
+  double get _sgstAmount => _totalGst / 2;
 
   double get _deliveryCharges {
     final value = double.tryParse(_deliveryChargesController.text.trim()) ?? 0;
@@ -2121,10 +2197,32 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     return value < 0 ? 0 : value;
   }
 
-  double get _grandTotal {
+  double get _rawGrandTotal {
     final total = _taxableAmount + _totalGst + _deliveryCharges;
 
     return total < 0 ? 0 : total;
+  }
+
+  double get _roundOff {
+    if (!_enableRoundOff) return 0.0;
+    final raw = _rawGrandTotal;
+    if (_roundToNearestRupee) {
+      final rounded = raw.roundToDouble();
+      return double.parse((rounded - raw).toStringAsFixed(2));
+    } else {
+      final rounded = double.parse(raw.toStringAsFixed(2));
+      return double.parse((rounded - raw).toStringAsFixed(3));
+    }
+  }
+
+  double get _grandTotal {
+    if (!_enableRoundOff) return _rawGrandTotal;
+    final raw = _rawGrandTotal;
+    if (_roundToNearestRupee) {
+      return raw.roundToDouble();
+    } else {
+      return double.parse(raw.toStringAsFixed(2));
+    }
   }
 
   Widget _buildGstSection() {
@@ -2142,48 +2240,9 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Enter the applicable GST amounts for this sale.',
+            'GST is calculated automatically based on the products added.',
             style: TextStyle(color: tertiaryColor, fontSize: 11),
           ),
-          const SizedBox(height: 10),
-
-          Row(
-            children: [
-              Expanded(
-                child: _compactField(
-                  controller: _cgstController,
-                  label: 'CGST',
-                  hint: '0',
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _compactField(
-                  controller: _sgstController,
-                  label: 'SGST',
-                  hint: '0',
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _compactField(
-                  controller: _igstController,
-                  label: 'IGST',
-                  hint: '0',
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                ),
-              ),
-            ],
-          ),
-
           const SizedBox(height: 10),
 
           Container(
@@ -2243,7 +2302,6 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           _compactField(
             controller: _deliveryChargesController,
             label: 'Delivery Charges',
-            hint: '0',
             icon: Icons.local_shipping_outlined,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
           ),
@@ -2293,15 +2351,59 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
 
           const SizedBox(height: 8),
 
-          _summaryRow('IGST', _formatCurrency(_igstAmount)),
-
-          const SizedBox(height: 8),
-
           _summaryRow('Total GST', _formatCurrency(_totalGst)),
 
           const SizedBox(height: 8),
 
           _summaryRow('Delivery Charges', _formatCurrency(_deliveryCharges)),
+
+          if (_enableRoundOff && _roundOff.abs() > 0.0001) ...[
+            const SizedBox(height: 8),
+            _summaryRow(
+              'Round Off',
+              '${_roundOff >= 0 ? '+' : ''}${_roundOff.toStringAsFixed(2)}',
+            ),
+          ],
+
+          const SizedBox(height: 8),
+          InkWell(
+            onTap: () {
+              setState(() {
+                _roundToNearestRupee = !_roundToNearestRupee;
+              });
+            },
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      _roundToNearestRupee
+                          ? Icons.check_box
+                          : Icons.check_box_outline_blank,
+                      size: 15,
+                      color: Colors.white70,
+                    ),
+                    const SizedBox(width: 6),
+                    const Text(
+                      'Round off to nearest ₹',
+                      style: TextStyle(color: Colors.white70, fontSize: 11),
+                    ),
+                  ],
+                ),
+                Text(
+                  _roundToNearestRupee ? 'ON' : 'OFF',
+                  style: TextStyle(
+                    color: _roundToNearestRupee
+                        ? Colors.white
+                        : Colors.white54,
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
 
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 11),
@@ -2311,8 +2413,9 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
             ),
           ),
 
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            runSpacing: 4,
             children: [
               const Text(
                 'Grand Total',
@@ -2338,8 +2441,9 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   }
 
   Widget _summaryRow(String label, String value) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      runSpacing: 4,
       children: [
         Text(
           label,
@@ -2389,6 +2493,11 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                 icon: Icons.payments_outlined,
               ),
               _paymentChoice(
+                value: 'upi',
+                label: 'UPI',
+                icon: Icons.qr_code_scanner_outlined,
+              ),
+              _paymentChoice(
                 value: 'credit',
                 label: 'Credit',
                 icon: Icons.account_balance_wallet_outlined,
@@ -2401,18 +2510,208 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
             ],
           ),
           const SizedBox(height: 9),
-          if (_paymentType == 'credit' && _selectedCustomer == null)
+          if (_paymentType == 'upi') ...[
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF0FDF4),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: const Color(0xFFBBF7D0)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.qr_code_scanner,
+                        color: Color(0xFF16A34A),
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'UPI Payment: Collect ${_formatCurrency(_grandTotal)}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF166534),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  _compactField(
+                    controller: _upiReferenceController,
+                    label: 'UPI UTR / Reference No. (Optional)',
+                    hint: 'e.g. 3124xxxxxxxx',
+                  ),
+                  const SizedBox(height: 8),
+                  _compactField(
+                    controller: _upiNotesController,
+                    label: 'UPI Payment Note / Remark (Optional)',
+                    hint: 'e.g. Paid via GPay / PhonePe / Paytm',
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (_paymentType == 'credit') ...[
+            const SizedBox(height: 4),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: borderColor),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: const [
+                          Icon(
+                            Icons.payments_outlined,
+                            color: secondaryColor,
+                            size: 18,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Receive Partial / Advance Payment?',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                              color: primaryColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                      Switch.adaptive(
+                        value: _enablePartialPayment,
+                        activeColor: secondaryColor,
+                        onChanged: (val) {
+                          setState(() {
+                            _enablePartialPayment = val;
+                          });
+                        },
+                      ),
+                    ],
+                  ),
+                  if (_enablePartialPayment) ...[
+                    const SizedBox(height: 10),
+                    _compactField(
+                      controller: _partialAmountController,
+                      label: 'Initial Amount Paid (₹) *',
+                      hint: 'Enter advance or partial amount',
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        const Text(
+                          'Payment Mode: ',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: tertiaryColor,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label:
+                              const Text('Cash', style: TextStyle(fontSize: 11)),
+                          selected: _partialPaymentMode == 'cash',
+                          selectedColor: const Color(0xFFFFF7ED),
+                          onSelected: (sel) {
+                            if (sel) {
+                              setState(() => _partialPaymentMode = 'cash');
+                            }
+                          },
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label:
+                              const Text('UPI', style: TextStyle(fontSize: 11)),
+                          selected: _partialPaymentMode == 'upi',
+                          selectedColor: const Color(0xFFFFF7ED),
+                          onSelected: (sel) {
+                            if (sel) {
+                              setState(() => _partialPaymentMode = 'upi');
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    if (_partialPaymentMode == 'upi') ...[
+                      const SizedBox(height: 8),
+                      _compactField(
+                        controller: _partialReferenceController,
+                        label: 'UPI UTR / Reference No. (Optional)',
+                        hint: 'e.g. 3124xxxxxxxx',
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    _compactField(
+                      controller: _partialNotesController,
+                      label: 'Payment Note / Remark (Optional)',
+                      hint: 'e.g. Advance paid today',
+                    ),
+                    const SizedBox(height: 8),
+                    Builder(
+                      builder: (context) {
+                        final partialPaid = double.tryParse(
+                                _partialAmountController.text.trim()) ??
+                            0.0;
+                        final remaining = (_grandTotal - partialPaid)
+                            .clamp(0.0, _grandTotal);
+                        return Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: backgroundColor,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'Remaining credit balance: ${_formatCurrency(remaining)} (Added to customer ledger)',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: primaryColor,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          if (_paymentType == 'credit' && _selectedCustomer == null) ...[
+            const SizedBox(height: 8),
             _infoBox(
               'Credit sales require a saved customer account. '
               'When New Customer is selected, the account is created automatically before the sale is created.',
               warning: true,
             ),
-          if (_paymentType == 'cod' && _selectedCustomer == null)
+          ],
+          if (_paymentType == 'cod' && _selectedCustomer == null) ...[
+            const SizedBox(height: 8),
             _infoBox(
               'COD sales require a saved customer account. '
               'When New Customer is selected, the account is created automatically before the sale is created.',
               warning: true,
             ),
+          ],
         ],
       ),
     );
@@ -2508,6 +2807,19 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
               ),
             ],
           ),
+          if (_deliveryType == 'DELIVERY') ...[
+            const SizedBox(height: 10),
+            TextField(
+              controller: _deliveryAddressController,
+              minLines: 2,
+              maxLines: 3,
+              decoration: _inputDecoration(
+                label: 'Delivery Address',
+                hint: 'Enter the complete delivery address',
+                prefixIcon: Icons.location_on_outlined,
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -2567,6 +2879,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   Widget _buildFinishButton() {
     return SizedBox(
       width: double.infinity,
+      height: 48,
       child: FilledButton.icon(
         onPressed: _isCreatingSale ? null : _createSale,
         icon: _isCreatingSale
@@ -2578,23 +2891,21 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                   color: Colors.white,
                 ),
               )
-            : const Icon(Icons.check_circle_outline, size: 19),
+            : const Icon(Icons.check_circle_outline, size: 20),
         label: Text(
           _isCreatingSale
-              ? (_isNewCustomer &&
-                        (_paymentType == 'credit' || _paymentType == 'cod')
+              ? (_isNewCustomer
                     ? 'Creating customer and sale...'
                     : 'Creating Sale...')
-              : 'Create Sale',
+              : 'Create Sale  •  ${_formatCurrency(_grandTotal)}',
+          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
         ),
         style: FilledButton.styleFrom(
           backgroundColor: secondaryColor,
           foregroundColor: Colors.white,
-          padding: const EdgeInsets.symmetric(vertical: 15),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
         ),
       ),
     );
@@ -2625,9 +2936,19 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       return;
     }
 
+    final deliveryAddress = _deliveryAddressController.text.trim();
+    final deliveryData = _deliveryType == 'DELIVERY'
+        ? <String, dynamic>{'deliveryAddress': deliveryAddress}
+        : null;
+
+    if (deliveryData != null && deliveryAddress.isEmpty) {
+      _showMessage('Enter the delivery address.');
+      return;
+    }
+
     final requiresSavedCustomer =
         (_paymentType == 'credit' || _paymentType == 'cod');
-    final needsAutoCustomerCreation = _isNewCustomer && requiresSavedCustomer;
+    final needsAutoCustomerCreation = _isNewCustomer;
 
     // -------------------------------------------------------------------------
     // CUSTOMER VALIDATION
@@ -2733,6 +3054,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
         if (!mounted) return;
 
         setState(() {
+          _isNewCustomer = false;
           _selectedCustomer = createdCustomer;
           _customerController.text = customerName;
           _selectedSite = null;
@@ -2772,9 +3094,10 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       'taxableAmount': _taxableAmount,
       'cgstAmount': _cgstAmount,
       'sgstAmount': _sgstAmount,
-      'igstAmount': _igstAmount,
+      'igstAmount': 0,
       'taxAmount': _totalGst,
       'deliveryCharges': _deliveryCharges,
+      'roundOff': _roundOff,
       'totalAmount': _grandTotal,
       'paymentType': _paymentType,
       'invoiceRequired': true,
@@ -2789,11 +3112,12 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     // -------------------------------------------------------------------------
 
     final items = _saleItems.map((item) {
+      final unit = item.unit.trim().isNotEmpty ? item.unit.trim() : 'Nos';
       return <String, dynamic>{
         'productId': item.productId,
         'productName': item.productName,
         'quantity': item.quantity,
-        'unit': item.unit,
+        'unit': unit,
         'sellingPrice': item.sellingPrice,
         'lineTotal': item.lineTotal,
       };
@@ -2812,6 +3136,44 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
         'paymentDate': DateTime.now().toIso8601String(),
         'branchId': _sellingBranchId,
       };
+    } else if (_paymentType == 'upi') {
+      paymentData = {
+        'amount': _grandTotal,
+        'paymentMode': 'upi',
+        'paymentDate': DateTime.now().toIso8601String(),
+        'branchId': _sellingBranchId,
+        if (_upiReferenceController.text.trim().isNotEmpty)
+          'referenceNumber': _upiReferenceController.text.trim(),
+        if (_upiNotesController.text.trim().isNotEmpty)
+          'notes': _upiNotesController.text.trim(),
+      };
+    } else if (_paymentType == 'credit' && _enablePartialPayment) {
+      final partialAmount =
+          double.tryParse(_partialAmountController.text.trim()) ?? 0.0;
+      if (partialAmount > 0) {
+        if (partialAmount > _grandTotal + 0.05) {
+          _showMessage(
+            'Partial payment cannot exceed the total bill of ${_formatCurrency(_grandTotal)}',
+          );
+          if (mounted) {
+            setState(() {
+              _isCreatingSale = false;
+            });
+          }
+          return;
+        }
+        paymentData = {
+          'amount': partialAmount,
+          'paymentMode': _partialPaymentMode,
+          'paymentDate': DateTime.now().toIso8601String(),
+          'branchId': _sellingBranchId,
+          if (_partialPaymentMode == 'upi' &&
+              _partialReferenceController.text.trim().isNotEmpty)
+            'referenceNumber': _partialReferenceController.text.trim(),
+          if (_partialNotesController.text.trim().isNotEmpty)
+            'notes': _partialNotesController.text.trim(),
+        };
+      }
     }
 
     if (!mounted) return;
@@ -2825,6 +3187,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
         saleData: saleData,
         items: items,
         paymentData: paymentData,
+        deliveryData: deliveryData,
       );
 
       if (!mounted) return;
@@ -2835,11 +3198,15 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           ? sale['invoiceNumber']?.toString()
           : null;
 
+      final saleId = sale is Map
+          ? (sale['_id'] ?? sale['id'])?.toString()
+          : null;
+
       setState(() {
         _isCreatingSale = false;
       });
 
-      await _showSaleCreatedDialog(invoiceNumber);
+      await _showSaleCreatedDialog(invoiceNumber, saleId);
     } catch (error) {
       if (!mounted) return;
 
@@ -2869,7 +3236,8 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
         'Branch: $branchName';
   }
 
-  Future<void> _showSaleCreatedDialog(String? invoiceNumber) async {
+  Future<void> _showSaleCreatedDialog(String? invoiceNumber, String? saleId) async {
+    bool navigatedToInvoice = false;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -2885,16 +3253,36 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                 ? 'The sale was created successfully.'
                 : 'Invoice $invoiceNumber was created successfully.',
             textAlign: TextAlign.center,
-            style: const TextStyle(color: tertiaryColor, fontSize: 12),
+            style: const TextStyle(color: tertiaryColor, fontSize: 13),
           ),
           actions: [
+            if (saleId != null && saleId.isNotEmpty)
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () {
+                    navigatedToInvoice = true;
+                    Navigator.of(dialogContext).pop();
+                    context.go('/sales/$saleId');
+                  },
+                  icon: const Icon(Icons.receipt_long, size: 18),
+                  label: const Text('View Invoice'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF2563EB),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+            if (saleId != null && saleId.isNotEmpty) const SizedBox(height: 8),
             SizedBox(
               width: double.infinity,
-              child: FilledButton(
+              child: OutlinedButton(
                 onPressed: () {
                   Navigator.of(dialogContext).pop();
                 },
-                style: FilledButton.styleFrom(backgroundColor: secondaryColor),
+                style: OutlinedButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
                 child: const Text('Done'),
               ),
             ),
@@ -2903,9 +3291,13 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       },
     );
 
-    if (!mounted) return;
+    if (!mounted || navigatedToInvoice) return;
 
-    Navigator.of(context).pop(true);
+    if (context.canPop()) {
+      context.pop(true);
+    } else {
+      context.go('/sales');
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2934,18 +3326,26 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        height: 38,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         decoration: BoxDecoration(
           color: selected ? const Color(0xFFFFF7ED) : backgroundColor,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: selected ? secondaryColor : borderColor),
+          border: Border.all(
+            color: selected ? secondaryColor : borderColor,
+            width: selected ? 1.5 : 1,
+          ),
         ),
         child: Text(
           label,
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             color: selected ? secondaryColor : tertiaryColor,
             fontWeight: FontWeight.w700,
-            fontSize: 10,
+            fontSize: 11,
           ),
         ),
       ),
@@ -2959,11 +3359,13 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     IconData? icon,
     TextInputType? keyboardType,
     int maxLines = 1,
+    ValueChanged<String>? onChanged,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
       maxLines: maxLines,
+      onChanged: onChanged,
       decoration: _inputDecoration(label: label, hint: hint, prefixIcon: icon),
       style: const TextStyle(color: primaryColor, fontSize: 12),
     );
@@ -3226,7 +3628,17 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   }
 
   String _productUnit(Map<String, dynamic> product) {
-    return _firstString(product, ['unit', 'unitName']);
+    final unit = _firstString(product, ['unit', 'unitName']);
+    return unit.isEmpty ? 'Nos' : unit;
+  }
+
+  double _productGstRate(Map<String, dynamic> product) {
+    final value = _firstValue(product, ['gstRate']);
+    if (value == null) return 0.0;
+    if (value is Map && value.containsKey(r'$numberDecimal')) {
+      return double.tryParse(value[r'$numberDecimal'].toString()) ?? 0.0;
+    }
+    return double.tryParse(value.toString()) ?? 0.0;
   }
 
   double _productSellingPrice(Map<String, dynamic> product) {
@@ -3267,13 +3679,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   }
 
   double _toDouble(dynamic value) {
-    if (value == null) return 0;
-
-    if (value is num) {
-      return value.toDouble();
-    }
-
-    return double.tryParse(value.toString()) ?? 0;
+    return DecimalUtils.toDouble(value);
   }
 
   String _branchName(String branchId) {
@@ -3304,8 +3710,10 @@ class _SaleItem {
   final String unit;
   final double quantity;
   final double sellingPrice;
+  final double gstRate;
 
   const _SaleItem({
+    required this.gstRate,
     required this.productId,
     required this.productName,
     required this.unit,
@@ -3314,7 +3722,8 @@ class _SaleItem {
   });
 
   double get lineTotal {
-    return quantity * sellingPrice;
+    final exclusivePrice = sellingPrice / (1 + (gstRate / 100));
+    return quantity * exclusivePrice;
   }
 
   _SaleItem copyWith({
@@ -3323,6 +3732,7 @@ class _SaleItem {
     String? unit,
     double? quantity,
     double? sellingPrice,
+    double? gstRate,
   }) {
     return _SaleItem(
       productId: productId ?? this.productId,
@@ -3330,6 +3740,7 @@ class _SaleItem {
       unit: unit ?? this.unit,
       quantity: quantity ?? this.quantity,
       sellingPrice: sellingPrice ?? this.sellingPrice,
+      gstRate: gstRate ?? this.gstRate,
     );
   }
 }
