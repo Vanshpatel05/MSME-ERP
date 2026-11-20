@@ -4,6 +4,7 @@ const LabourTransaction = require("../models/labourTransaction.model");
 const Labour = require("../models/labour.model");
 const Branch = require("../models/branch.model");
 const User = require("../models/user.model");
+const Expense = require("../models/expense.model");
 
 const {
   incrementDailyBook,
@@ -228,7 +229,7 @@ const createLabourTransaction = async ({
                   transactionData.description,
               },
             ],
-            { session }
+            { session, ordered: true }
           );
 
         transaction =
@@ -261,6 +262,31 @@ const createLabourTransaction = async ({
                 amount,
             },
             session
+          );
+
+          await Expense.create(
+            [
+              {
+                branchId: new mongoose.Types.ObjectId(
+                  String(labour.branchId)
+                ),
+                expenseDate: transactionDate,
+                expenseCategory: "Labour Wages Payout",
+                amount: mongoose.Types.Decimal128.fromString(
+                  amount.toString()
+                ),
+                paymentMode: "cash",
+                description: `Labour wage payout for ${labour.name}${
+                  transactionData.description
+                    ? ": " + transactionData.description.trim()
+                    : ""
+                }`,
+                createdBy: new mongoose.Types.ObjectId(
+                  String(createdBy)
+                ),
+              },
+            ],
+            { session, ordered: true }
           );
         }
       }
@@ -372,9 +398,44 @@ const getLabourTransactionsByLabour =
     });
   };
 
+const deleteLabourTransaction = async (transactionId) => {
+  if (!mongoose.Types.ObjectId.isValid(transactionId)) {
+    throw new Error("Invalid transaction ID");
+  }
+
+  const session = await mongoose.startSession();
+  session.startTransaction();
+
+  try {
+    const tx = await LabourTransaction.findById(transactionId).session(session);
+    if (!tx) {
+      throw new Error("Labour transaction not found");
+    }
+
+    if (tx.transactionType === "withdrawal") {
+      await Expense.deleteOne({
+        expenseCategory: "Labour Wages Payout",
+        branchId: tx.branchId,
+        amount: tx.amount,
+      }).session(session);
+    }
+
+    await LabourTransaction.deleteOne({ _id: transactionId }).session(session);
+
+    await session.commitTransaction();
+    return { success: true, deletedId: transactionId };
+  } catch (error) {
+    await session.abortTransaction();
+    throw error;
+  } finally {
+    await session.endSession();
+  }
+};
+
 module.exports = {
   createLabourTransaction,
   getLabourTransactions,
   getLabourTransactionById,
   getLabourTransactionsByLabour,
+  deleteLabourTransaction,
 };

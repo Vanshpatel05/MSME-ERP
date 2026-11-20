@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const LabourTransaction = require("../models/labourTransaction.model");
 const {
   createLabourTransaction: createLabourTransactionService,
+  deleteLabourTransaction: deleteLabourTransactionService,
 } = require("../services/labourTransaction.service");
 
 // --------------------------------------------------
@@ -141,6 +142,19 @@ const getLabourTransactionsByLabour = async (
   }
 };
 
+const deleteLabourTransaction = async (req, res, next) => {
+  try {
+    const result = await deleteLabourTransactionService(req.params.id);
+    return res.status(200).json({
+      success: true,
+      message: "Labour transaction deleted successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // --------------------------------------------------
 // Exports
 // --------------------------------------------------
@@ -150,4 +164,5 @@ module.exports = {
   getLabourTransactions,
   getLabourTransactionById,
   getLabourTransactionsByLabour,
+  deleteLabourTransaction,
 };

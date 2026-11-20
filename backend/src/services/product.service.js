@@ -47,10 +47,6 @@ const createProduct = async (data) => {
     status,
   } = data;
 
-  if (!productCode || !productCode.trim()) {
-    throw new Error("Product code is required");
-  }
-
   if (!name || !name.trim()) {
     throw new Error("Product name is required");
   }
@@ -67,16 +63,27 @@ const createProduct = async (data) => {
     throw new Error("Selling price is required");
   }
 
-  const existingProduct = await Product.findOne({
-    productCode: productCode.trim(),
-  });
+  let finalProductCode = productCode ? String(productCode).trim() : "";
+  if (!finalProductCode) {
+    const count = await Product.countDocuments();
+    finalProductCode = `DCD-P${String(count + 1).padStart(4, "0")}`;
+    let seq = count + 1;
+    while (await Product.exists({ productCode: finalProductCode })) {
+      seq++;
+      finalProductCode = `DCD-P${String(seq).padStart(4, "0")}`;
+    }
+  } else {
+    const existingProduct = await Product.findOne({
+      productCode: finalProductCode,
+    });
 
-  if (existingProduct) {
-    throw new Error("Product code already exists");
+    if (existingProduct) {
+      throw new Error("Product code already exists");
+    }
   }
 
   const product = await Product.create({
-    productCode: productCode.trim(),
+    productCode: finalProductCode,
     name: name.trim(),
     category: category ? category.trim() : undefined,
     unit: unit.trim(),

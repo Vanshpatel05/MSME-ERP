@@ -12,6 +12,11 @@ const paymentSchema = new mongoose.Schema(
       ref: "Sale",
     },
 
+    siteId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "CustomerSite",
+    },
+
     paymentDate: {
       type: Date,
       required: true,
@@ -38,6 +43,16 @@ const paymentSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       required: true,
       ref: "User",
+    },
+
+    referenceNumber: {
+      type: String,
+      trim: true,
+    },
+
+    notes: {
+      type: String,
+      trim: true,
     },
   },
   {

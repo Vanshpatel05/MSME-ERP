@@ -8,6 +8,7 @@ const Payment = require("../models/payment.model");
 const Customer = require("../models/customer.model");
 const Branch = require("../models/branch.model");
 const User = require("../models/user.model");
+const Expense = require("../models/expense.model");
 
 const {
   increaseStock,
@@ -172,7 +173,7 @@ const createWalkInCustomer = async (
             "Automatically created for sales-return customer credit.",
         },
       ],
-      { session }
+      { session, ordered: true }
     );
 
   return customer[0];
@@ -330,9 +331,12 @@ const createSalesReturn = async (
           items,
           refundMode,
           refundAmount,
-          reason,
+          reason: rawReason,
+          notes: rawNotes,
           createdBy,
         } = returnData;
+
+        const reason = rawReason || rawNotes || null;
 
         if (!originalSaleId) {
           throw new Error(
@@ -555,8 +559,9 @@ const createSalesReturn = async (
         for (
           const item of items
         ) {
+          const rawItemId = item.originalSaleItemId || item.saleItemId;
           if (
-            !item.originalSaleItemId
+            !rawItemId
           ) {
             throw new Error(
               "Each return item must contain originalSaleItemId."
@@ -565,7 +570,7 @@ const createSalesReturn = async (
 
           if (
             !mongoose.isValidObjectId(
-              item.originalSaleItemId
+              rawItemId
             )
           ) {
             throw new Error(
@@ -575,7 +580,7 @@ const createSalesReturn = async (
 
           const originalSaleItemId =
             String(
-              item.originalSaleItemId
+              rawItemId
             );
 
           const originalSaleItem =
@@ -591,7 +596,9 @@ const createSalesReturn = async (
 
           const quantity =
             toNumber(
-              item.quantity
+              item.quantity !== undefined && item.quantity !== null
+                ? item.quantity
+                : item.returnQuantity
             );
 
           if (
@@ -832,66 +839,22 @@ const createSalesReturn = async (
 
         let actualRefundAmount = 0;
 
-        if (excessAmount > 0) {
-          if (
-            normalizedRefundMode ===
-            "none"
-          ) {
-            throw new Error(
-              `Adjusted invoice has an excess payment of ${excessAmount}. Select an actual refund mode or credit adjustment.`
-            );
-          }
-
-          if (
-            normalizedRefundMode ===
-            "credit_adjustment"
-          ) {
-            actualRefundAmount = 0;
-          } else {
-            actualRefundAmount =
-              refundAmount !==
-                undefined &&
-              refundAmount !== null
-                ? roundMoney(
-                    toNumber(
-                      refundAmount
-                    )
-                  )
-                : excessAmount;
-
-            if (
-              actualRefundAmount !==
-              excessAmount
-            ) {
-              throw new Error(
-                `Refund amount must exactly equal the excess payment of ${excessAmount}.`
-              );
-            }
-          }
+        if (normalizedRefundMode === "credit_adjustment") {
+          actualRefundAmount = 0;
+        } else if (
+          normalizedRefundMode === "cash" ||
+          normalizedRefundMode === "upi" ||
+          normalizedRefundMode === "bank" ||
+          normalizedRefundMode === "other"
+        ) {
+          actualRefundAmount =
+            refundAmount !== undefined && refundAmount !== null
+              ? roundMoney(toNumber(refundAmount))
+              : excessAmount > 0
+              ? excessAmount
+              : currentReturnAmount;
         } else {
           actualRefundAmount = 0;
-
-          if (
-            refundAmount !==
-              undefined &&
-            refundAmount !== null &&
-            toNumber(
-              refundAmount
-            ) > 0
-          ) {
-            throw new Error(
-              "Refund amount cannot be greater than zero when there is no excess payment."
-            );
-          }
-
-          if (
-            normalizedRefundMode ===
-            "credit_adjustment"
-          ) {
-            throw new Error(
-              "Credit adjustment is only required when the adjusted invoice has an excess payment."
-            );
-          }
         }
 
         // ------------------------------------------
@@ -926,7 +889,6 @@ const createSalesReturn = async (
             );
           }
         } else if (
-          excessAmount > 0 &&
           normalizedRefundMode ===
             "credit_adjustment"
         ) {
@@ -958,12 +920,7 @@ const createSalesReturn = async (
         // ------------------------------------------
 
         let storedRefundMode =
-          "none";
-
-        if (excessAmount > 0) {
-          storedRefundMode =
-            normalizedRefundMode;
-        }
+          normalizedRefundMode;
 
         // ------------------------------------------
         // CREATE SALES RETURN
@@ -973,44 +930,47 @@ const createSalesReturn = async (
           returnNumber,
 
           originalSaleId:
-            sale._id,
+            new mongoose.Types.ObjectId(String(sale._id)),
 
           returnBranchId:
-            returnBranch._id,
+            new mongoose.Types.ObjectId(String(returnBranch._id)),
+
+          customerId:
+            customerId
+              ? new mongoose.Types.ObjectId(String(customerId))
+              : null,
 
           returnDate:
             new Date(returnDate),
 
           totalAmount:
-            currentReturnAmount,
+            mongoose.Types.Decimal128.fromString(
+              currentReturnAmount.toString()
+            ),
 
           refundMode:
             storedRefundMode,
 
           refundAmount:
-            actualRefundAmount,
+            mongoose.Types.Decimal128.fromString(
+              actualRefundAmount.toString()
+            ),
 
-          createdBy,
+          reason:
+            reason ? String(reason).trim() : null,
+
+          createdBy:
+            new mongoose.Types.ObjectId(String(createdBy)),
 
           createdAt: now,
 
           updatedAt: now,
         };
 
-        if (customerId) {
-          salesReturnData.customerId =
-            customerId;
-        }
-
-        if (reason) {
-          salesReturnData.reason =
-            reason;
-        }
-
         const createdReturns =
           await SalesReturn.create(
             [salesReturnData],
-            { session }
+            { session, ordered: true }
           );
 
         const createdReturn =
@@ -1027,27 +987,40 @@ const createSalesReturn = async (
           const item of
           validatedItems
         ) {
+          const resolvedProductId =
+            item.productId &&
+            typeof item.productId === "object" &&
+            item.productId._id
+              ? item.productId._id
+              : item.productId;
+
           returnItemDocuments.push({
             salesReturnId:
-              createdReturn._id,
+              new mongoose.Types.ObjectId(String(createdReturn._id)),
 
             originalSaleItemId:
-              item.originalSaleItemId,
+              new mongoose.Types.ObjectId(String(item.originalSaleItemId)),
 
             productId:
-              item.productId,
+              new mongoose.Types.ObjectId(String(resolvedProductId)),
 
             quantity:
-              item.quantity,
+              mongoose.Types.Decimal128.fromString(
+                item.quantity.toString()
+              ),
 
             unit:
-              item.unit,
+              String(item.unit).trim(),
 
             returnPrice:
-              item.returnPrice,
+              mongoose.Types.Decimal128.fromString(
+                item.returnPrice.toString()
+              ),
 
             lineTotal:
-              item.lineTotal,
+              mongoose.Types.Decimal128.fromString(
+                item.lineTotal.toString()
+              ),
 
             createdAt: now,
           });
@@ -1062,7 +1035,7 @@ const createSalesReturn = async (
 
           await increaseStock({
             productId:
-              item.productId,
+              resolvedProductId,
 
             branchId:
               returnBranch._id,
@@ -1090,7 +1063,7 @@ const createSalesReturn = async (
 
         await SalesReturnItem.insertMany(
           returnItemDocuments,
-          { session }
+          { session, ordered: true }
         );
 
         // ------------------------------------------
@@ -1204,6 +1177,24 @@ const createSalesReturn = async (
             normalizedRefundMode,
             actualRefundAmount,
             session
+          );
+
+          await Expense.create(
+            [
+              {
+                branchId: new mongoose.Types.ObjectId(
+                  String(returnBranch._id)
+                ),
+                expenseDate: new Date(returnDate),
+                expenseCategory: "Sales Return Refund",
+                amount: mongoose.Types.Decimal128.fromString(
+                  actualRefundAmount.toString()
+                ),
+                paymentMode: normalizedRefundMode,
+                createdBy: new mongoose.Types.ObjectId(String(createdBy)),
+              },
+            ],
+            { session, ordered: true }
           );
         }
 
@@ -1591,21 +1582,47 @@ const getReturnableSale = async (
             )
           );
 
+        const prod =
+          saleItem.productId &&
+          typeof saleItem.productId === "object"
+            ? saleItem.productId
+            : null;
+
+        const productName =
+          prod && prod.name
+            ? prod.name
+            : "Product";
+
+        const productCode =
+          prod && prod.productCode
+            ? prod.productCode
+            : "";
+
         return {
           originalSaleItemId:
+            saleItem._id,
+
+          saleItemId:
             saleItem._id,
 
           productId:
             saleItem.productId,
 
+          productName,
+          name: productName,
+          productCode,
+
           originalQuantity,
+          soldQuantity:
+            originalQuantity,
 
           alreadyReturnedQuantity,
 
           remainingReturnableQuantity,
 
           unit:
-            saleItem.unit,
+            saleItem.unit ||
+            (prod ? prod.unit : "Nos"),
 
           sellingPrice:
             toNumber(
@@ -1735,6 +1752,11 @@ const getReturnableSale = async (
 
       saleDate:
         sale.saleDate,
+
+      totalAmount:
+        toNumber(
+          sale.totalAmount
+        ),
 
       paymentType:
         sale.paymentType,

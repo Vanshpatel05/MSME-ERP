@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/utils/formatters.dart';
 import '../../models/customer_model.dart';
 import '../../models/customer_site_model.dart';
 import '../../providers/customer_provider.dart';
@@ -10,6 +12,7 @@ import '../../widgets/error_state_widget.dart';
 import '../../widgets/loading_indicator.dart';
 import '../../widgets/responsive_scaffold.dart';
 import '../../widgets/responsive_dialog_title.dart';
+import '../../widgets/currency_text.dart';
 
 class CustomerSitesScreen extends StatefulWidget {
   const CustomerSitesScreen({super.key});
@@ -76,181 +79,26 @@ class _CustomerSitesScreenState extends State<CustomerSitesScreen> {
     }
   }
 
-  void _showAddSiteDialog() {
-    final formKey = GlobalKey<FormState>();
-    final siteNameCtrl = TextEditingController();
-    final addressCtrl = TextEditingController();
-    final contactPersonCtrl = TextEditingController();
-    final phoneCtrl = TextEditingController();
-    final notesCtrl = TextEditingController();
-    String? selectedCustId = _selectedCustomerId;
-    bool isSaving = false;
-
+  Future<void> _showAddSiteDialog() async {
     final customers = context.read<CustomerProvider>().customers;
-    if (selectedCustId == null && customers.isNotEmpty) {
-      selectedCustId = customers.first.id;
-    }
-
-    showDialog(
+    final added = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (context, setDlgState) {
-          return AlertDialog(
-            title: const ResponsiveDialogTitle(
-              icon: Icons.add_location_alt_outlined,
-              title: 'Add Customer Site',
-            ),
-            content: SizedBox(
-              width: 480,
-              child: Form(
-                key: formKey,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      DropdownButtonFormField<String>(
-                        value: selectedCustId,
-                        decoration: const InputDecoration(
-                          labelText: 'Select Customer *',
-                          prefixIcon: Icon(Icons.person_outline),
-                        ),
-                        items: customers.map((c) {
-                          return DropdownMenuItem(
-                            value: c.id,
-                            child: Text(
-                              '${c.name} (${c.customerCode})',
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          setDlgState(() => selectedCustId = val);
-                        },
-                        validator: (val) => val == null || val.isEmpty ? 'Customer is required' : null,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: siteNameCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Site Name / Project Title *',
-                          hintText: 'e.g. Dream Villa Phase 2',
-                          prefixIcon: Icon(Icons.apartment_outlined),
-                        ),
-                        validator: (val) => val == null || val.trim().isEmpty ? 'Site name is required' : null,
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: addressCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Delivery Site Address *',
-                          hintText: 'Full landmark & location',
-                          prefixIcon: Icon(Icons.location_on_outlined),
-                        ),
-                        maxLines: 2,
-                        validator: (val) => val == null || val.trim().isEmpty ? 'Address is required' : null,
-                      ),
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextFormField(
-                              controller: contactPersonCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Contact Person',
-                                hintText: 'Supervisor Name',
-                                prefixIcon: Icon(Icons.badge_outlined),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: TextFormField(
-                              controller: phoneCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Site Phone',
-                                prefixIcon: Icon(Icons.phone_outlined),
-                              ),
-                              keyboardType: TextInputType.phone,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 14),
-                      TextFormField(
-                        controller: notesCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Delivery Notes / Unloading Instructions',
-                          prefixIcon: Icon(Icons.note_alt_outlined),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: isSaving ? null : () => Navigator.of(dialogCtx).pop(),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: isSaving
-                    ? null
-                    : () async {
-                        if (formKey.currentState?.validate() != true) return;
-                        setDlgState(() => isSaving = true);
-                        try {
-                          final repo = context.read<CustomerRepository>();
-                          await repo.createCustomerSite(
-                            customerId: selectedCustId!,
-                            siteName: siteNameCtrl.text.trim(),
-                            siteAddress: addressCtrl.text.trim(),
-                            contactPerson: contactPersonCtrl.text.trim().isNotEmpty
-                                ? contactPersonCtrl.text.trim()
-                                : null,
-                            contactPhone: phoneCtrl.text.trim().isNotEmpty
-                                ? phoneCtrl.text.trim()
-                                : null,
-                            notes: notesCtrl.text.trim().isNotEmpty
-                                ? notesCtrl.text.trim()
-                                : null,
-                          );
-                          if (!mounted) return;
-                          Navigator.of(dialogCtx).pop();
-                          _loadSites();
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Site added successfully!'),
-                              backgroundColor: AppColors.success,
-                            ),
-                          );
-                        } catch (e) {
-                          setDlgState(() => isSaving = false);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text('Failed to add site: $e'),
-                              backgroundColor: AppColors.error,
-                            ),
-                          );
-                        }
-                      },
-                child: isSaving
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('Save Site'),
-              ),
-            ],
-          );
-        },
+      builder: (dialogCtx) => _SitesScreenAddSiteDialog(
+        customers: customers,
+        initialCustomerId: _selectedCustomerId,
       ),
     );
+
+    if (added == true && mounted) {
+      _loadSites();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Site added successfully!'),
+          backgroundColor: AppColors.success,
+        ),
+      );
+    }
   }
 
   @override
@@ -410,9 +258,12 @@ class _CustomerSitesScreenState extends State<CustomerSitesScreen> {
                               final site = filteredSites[index];
                               CustomerModel? matchedCust;
                               try {
-                                matchedCust = customers.firstWhere(
-                                  (c) => c.id == site.customerId,
-                                );
+                                matchedCust = customers
+                                    .cast<CustomerModel?>()
+                                    .firstWhere(
+                                      (c) => c?.id == site.customerId,
+                                      orElse: () => null,
+                                    );
                               } catch (_) {}
 
                               return Container(
@@ -535,6 +386,52 @@ class _CustomerSitesScreenState extends State<CustomerSitesScreen> {
                                               ],
                                             ),
                                           ],
+                                          const SizedBox(height: 8),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 5,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: AppColors.surfaceMuted,
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Wrap(
+                                              spacing: 12,
+                                              runSpacing: 4,
+                                              crossAxisAlignment: WrapCrossAlignment.center,
+                                              children: [
+                                                Text(
+                                                  'Invoiced: ${Formatters.currency(site.totalInvoiced)}',
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color: AppColors.textSecondary,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                Text(
+                                                  'Paid: ${Formatters.currency(site.totalPaid)}',
+                                                  style: const TextStyle(
+                                                    fontSize: 12,
+                                                    color: AppColors.success,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                                CurrencyText(
+                                                  site.outstanding > 0.01
+                                                      ? 'Due: -${Formatters.currency(site.outstanding.abs())}'
+                                                      : 'Due: ${Formatters.currency(site.outstanding.abs())}',
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: site.outstanding > 0.01
+                                                        ? AppColors.danger
+                                                        : AppColors.success,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                         ],
                                       ),
                                     ),
@@ -546,6 +443,236 @@ class _CustomerSitesScreenState extends State<CustomerSitesScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+
+class _SitesScreenAddSiteDialog extends StatefulWidget {
+  final List<CustomerModel> customers;
+  final String? initialCustomerId;
+
+  const _SitesScreenAddSiteDialog({
+    required this.customers,
+    required this.initialCustomerId,
+  });
+
+  @override
+  State<_SitesScreenAddSiteDialog> createState() =>
+      _SitesScreenAddSiteDialogState();
+}
+
+class _SitesScreenAddSiteDialogState extends State<_SitesScreenAddSiteDialog> {
+  final _formKey = GlobalKey<FormState>();
+  final _siteNameCtrl = TextEditingController();
+  final _addressCtrl = TextEditingController();
+  final _contactPersonCtrl = TextEditingController();
+  final _phoneCtrl = TextEditingController();
+  final _notesCtrl = TextEditingController();
+  String? _selectedCustId;
+  bool _isSaving = false;
+  String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCustId = widget.initialCustomerId;
+    if (_selectedCustId == null && widget.customers.isNotEmpty) {
+      _selectedCustId = widget.customers.first.id;
+    }
+  }
+
+  @override
+  void dispose() {
+    _siteNameCtrl.dispose();
+    _addressCtrl.dispose();
+    _contactPersonCtrl.dispose();
+    _phoneCtrl.dispose();
+    _notesCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final repo = context.read<CustomerRepository>();
+      await repo.createCustomerSite(
+        customerId: _selectedCustId!,
+        siteName: _siteNameCtrl.text.trim(),
+        siteAddress: _addressCtrl.text.trim(),
+        contactPerson: _contactPersonCtrl.text.trim().isNotEmpty
+            ? _contactPersonCtrl.text.trim()
+            : null,
+        contactPhone: _phoneCtrl.text.trim().isNotEmpty
+            ? _phoneCtrl.text.trim()
+            : null,
+        notes: _notesCtrl.text.trim().isNotEmpty
+            ? _notesCtrl.text.trim()
+            : null,
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const ResponsiveDialogTitle(
+        icon: Icons.add_location_alt_outlined,
+        title: 'Add Customer Site',
+      ),
+      content: SizedBox(
+        width: 480,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (_errorMessage != null) ...[
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.red.shade200),
+                    ),
+                    child: Text(
+                      _errorMessage!,
+                      style: TextStyle(color: Colors.red.shade700, fontSize: 13),
+                    ),
+                  ),
+                ],
+                DropdownButtonFormField<String>(
+                  value: _selectedCustId,
+                  decoration: const InputDecoration(
+                    labelText: 'Select Customer *',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                  items: widget.customers.map((c) {
+                    return DropdownMenuItem(
+                      value: c.id,
+                      child: Text(
+                        '${c.name} (${c.customerCode})',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (val) {
+                    setState(() => _selectedCustId = val);
+                  },
+                  validator: (val) =>
+                      val == null || val.isEmpty ? 'Customer is required' : null,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _siteNameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Site Name / Project Title *',
+                    hintText: 'e.g. Dream Villa Phase 2',
+                    prefixIcon: Icon(Icons.apartment_outlined),
+                  ),
+                  validator: (val) => val == null || val.trim().isEmpty
+                      ? 'Site name is required'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _addressCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Delivery Site Address *',
+                    hintText: 'Full landmark & location',
+                    prefixIcon: Icon(Icons.location_on_outlined),
+                  ),
+                  maxLines: 2,
+                  validator: (val) => val == null || val.trim().isEmpty
+                      ? 'Address is required'
+                      : null,
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _contactPersonCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Contact Person',
+                          hintText: 'Supervisor Name',
+                          prefixIcon: Icon(Icons.badge_outlined),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _phoneCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Site Phone (10 digits)',
+                          prefixIcon: Icon(Icons.phone_outlined),
+                        ),
+                        keyboardType: TextInputType.phone,
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(10),
+                        ],
+                        validator: (val) {
+                          if (val != null &&
+                              val.trim().isNotEmpty &&
+                              val.trim().length != 10) {
+                            return 'Must be 10 digits';
+                          }
+                          return null;
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextFormField(
+                  controller: _notesCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Delivery Notes / Unloading Instructions',
+                    prefixIcon: Icon(Icons.note_alt_outlined),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isSaving ? null : _submit,
+          child: _isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Save Site'),
+        ),
+      ],
     );
   }
 }

@@ -19,6 +19,7 @@ import '../screens/orders/orders_screen.dart';
 import '../screens/products/product_list_screen.dart';
 import '../screens/purchases/purchases_screen.dart';
 import '../screens/sales/create_sale_screen.dart';
+import '../screens/sales/edit_sale_screen.dart';
 import '../screens/sales/sale_detail_screen.dart';
 import '../screens/sales/sales_list_screen.dart';
 import '../screens/sales/sales_return_screen.dart';
@@ -79,8 +80,17 @@ class AppRouter {
           ],
         ),
         GoRoute(
+          path: '/sales/edit/:id',
+          builder: (context, state) {
+            final id = state.pathParameters['id']!;
+            return EditSaleScreen(saleId: id);
+          },
+        ),
+        GoRoute(
           path: '/sales-returns',
-          builder: (context, state) => const SalesReturnScreen(),
+          builder: (context, state) => SalesReturnScreen(
+            initialSaleId: state.uri.queryParameters['saleId'],
+          ),
         ),
         // 2. Orders & Deliveries
         GoRoute(
@@ -107,7 +117,9 @@ class AppRouter {
         ),
         GoRoute(
           path: '/customer-ledger',
-          builder: (context, state) => const CustomerLedgerScreen(),
+          builder: (context, state) => CustomerLedgerScreen(
+            customerId: state.uri.queryParameters['customer'],
+          ),
         ),
         GoRoute(
           path: '/payments/receive',

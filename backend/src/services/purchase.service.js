@@ -319,7 +319,7 @@ const createPurchase = async ({
           createdBy,
         },
       ],
-      { session }
+      { session, ordered: true }
     );
 
     const createdPurchase = purchase[0];
@@ -345,7 +345,7 @@ const createPurchase = async ({
               lineTotal: item.lineTotal,
             },
           ],
-          { session }
+          { session, ordered: true }
         );
 
       purchaseItems.push(purchaseItem[0]);

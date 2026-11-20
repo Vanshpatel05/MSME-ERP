@@ -218,7 +218,7 @@ const createStockReceiptWithinSession = async ({
         receivedBy: createdBy,
       },
     ],
-    { session }
+    { session, ordered: true }
   );
 
   const createdStockReceipt = stockReceipt[0];
@@ -241,7 +241,7 @@ const createStockReceiptWithinSession = async ({
             unit: String(item.unit).trim(),
           },
         ],
-        { session }
+        { session, ordered: true }
       );
 
     stockReceiptItems.push(receiptItem[0]);

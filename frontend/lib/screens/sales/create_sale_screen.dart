@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,7 +10,6 @@ import '../../services/customer_site_service.dart';
 import '../../services/inventory_service.dart';
 import '../../services/product_service.dart';
 import '../../services/sale_service.dart';
-import '../../widgets/responsive_field_row.dart';
 
 class CreateSaleScreen extends StatefulWidget {
   const CreateSaleScreen({super.key});
@@ -369,7 +369,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   void _onCustomerSearchChanged() {
     if (!mounted) return;
 
-    if (_isNewCustomer || _isWalkIn) return;
+    if (_isNewCustomer || _isWalkIn || _selectedCustomer != null) return;
 
     setState(() {
       _showCustomerSuggestions = _customerController.text.trim().isNotEmpty;
@@ -415,6 +415,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       _customerController.text = _customerName(customer);
     });
 
+    FocusScope.of(context).unfocus();
     _loadCustomerSites(_customerId(customer));
   }
 
@@ -465,6 +466,8 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
   void _onProductSearchChanged() {
     if (!mounted) return;
 
+    if (_selectedProduct != null) return;
+
     setState(() {
       _showProductSuggestions = _productController.text.trim().isNotEmpty;
     });
@@ -490,15 +493,38 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
 
   void _selectProduct(Map<String, dynamic> product) {
     final price = _productSellingPrice(product);
+    final productId = _productId(product);
+    const quantity = 1.0;
 
     setState(() {
-      _selectedProduct = product;
-      _showProductSuggestions = false;
-      _productController.text = _productName(product);
-      _priceController.text = price == price.toInt()
-          ? price.toInt().toString()
-          : price.toString();
+      final existingIndex = _saleItems.indexWhere(
+        (item) => item.productId == productId,
+      );
+
+      if (existingIndex >= 0) {
+        final existing = _saleItems[existingIndex];
+        _saleItems[existingIndex] = existing.copyWith(
+          quantity: existing.quantity + quantity,
+          sellingPrice: price,
+        );
+      } else {
+        _saleItems.add(
+          _SaleItem(
+            productId: productId,
+            productName: _productName(product),
+            unit: _productUnit(product),
+            quantity: quantity,
+            sellingPrice: price,
+            gstRate: _productGstRate(product),
+          ),
+        );
+      }
+
+      _selectedProduct = null;
+      _productController.clear();
       _quantityController.text = '1';
+      _priceController.clear();
+      _showProductSuggestions = false;
     });
   }
 
@@ -506,10 +532,12 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     setState(() {
       _selectedProduct = null;
       _productController.clear();
-      _priceController.clear();
       _quantityController.text = '1';
+      _priceController.clear();
       _showProductSuggestions = false;
     });
+
+    FocusScope.of(context).unfocus();
   }
 
   void _addSelectedProduct() {
@@ -613,167 +641,18 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       return;
     }
 
-    final siteCodeController = TextEditingController();
-    final siteNameController = TextEditingController();
-    final addressController = TextEditingController();
-    final contactPersonController = TextEditingController();
-    final contactPhoneController = TextEditingController();
-    final notesController = TextEditingController();
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (dialogContext) => _CreateSaleAddSiteDialog(
+        customerId: _customerId(_selectedCustomer!),
+        customerSiteService: _customerSiteService,
+      ),
+    );
 
-    bool isSaving = false;
-
-    try {
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: !isSaving,
-        builder: (dialogContext) {
-          return StatefulBuilder(
-            builder: (context, setDialogState) {
-              Future<void> saveSite() async {
-                final siteCode = siteCodeController.text.trim();
-
-                final siteName = siteNameController.text.trim();
-
-                final address = addressController.text.trim();
-
-                if (siteCode.isEmpty || siteName.isEmpty || address.isEmpty) {
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        'Site code, site name and address are required.',
-                      ),
-                    ),
-                  );
-                  return;
-                }
-
-                setDialogState(() {
-                  isSaving = true;
-                });
-
-                try {
-                  await _customerSiteService.createCustomerSite(
-                    siteCode: siteCode,
-                    customerId: _customerId(_selectedCustomer!),
-                    siteName: siteName,
-                    siteAddress: address,
-                    contactPerson: contactPersonController.text.trim().isEmpty
-                        ? null
-                        : contactPersonController.text.trim(),
-                    contactPhone: contactPhoneController.text.trim().isEmpty
-                        ? null
-                        : contactPhoneController.text.trim(),
-                    notes: notesController.text.trim().isEmpty
-                        ? null
-                        : notesController.text.trim(),
-                  );
-
-                  if (!dialogContext.mounted) return;
-
-                  Navigator.of(dialogContext).pop();
-
-                  await _loadCustomerSites(_customerId(_selectedCustomer!));
-
-                  _showMessage('Customer site added.');
-                } catch (error) {
-                  if (!dialogContext.mounted) return;
-
-                  setDialogState(() {
-                    isSaving = false;
-                  });
-
-                  ScaffoldMessenger.of(dialogContext).showSnackBar(
-                    SnackBar(content: Text(_readErrorMessage(error))),
-                  );
-                }
-              }
-
-              return AlertDialog(
-                title: const Text(
-                  'Add New Site',
-                  style: TextStyle(
-                    color: primaryColor,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                content: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _dialogField(
-                        controller: siteCodeController,
-                        label: 'Site Code',
-                        hint: 'Example: SITE-001',
-                      ),
-                      const SizedBox(height: 10),
-                      _dialogField(
-                        controller: siteNameController,
-                        label: 'Site Name',
-                        hint: 'Example: Patel Residence',
-                      ),
-                      const SizedBox(height: 10),
-                      _dialogField(
-                        controller: addressController,
-                        label: 'Site Address',
-                        hint: 'Full delivery address',
-                        maxLines: 3,
-                      ),
-                      const SizedBox(height: 10),
-                      _dialogField(
-                        controller: contactPersonController,
-                        label: 'Contact Person',
-                      ),
-                      const SizedBox(height: 10),
-                      _dialogField(
-                        controller: contactPhoneController,
-                        label: 'Contact Phone',
-                        keyboardType: TextInputType.phone,
-                      ),
-                      const SizedBox(height: 10),
-                      _dialogField(
-                        controller: notesController,
-                        label: 'Notes',
-                        maxLines: 2,
-                      ),
-                    ],
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: isSaving
-                        ? null
-                        : () => Navigator.of(dialogContext).pop(),
-                    child: const Text('Cancel'),
-                  ),
-                  FilledButton(
-                    onPressed: isSaving ? null : saveSite,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: secondaryColor,
-                    ),
-                    child: isSaving
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text('Save Site'),
-                  ),
-                ],
-              );
-            },
-          );
-        },
-      );
-    } finally {
-      siteCodeController.dispose();
-      siteNameController.dispose();
-      addressController.dispose();
-      contactPersonController.dispose();
-      contactPhoneController.dispose();
-      notesController.dispose();
+    if (saved == true && mounted) {
+      await _loadCustomerSites(_customerId(_selectedCustomer!));
+      _showMessage('Customer site added.');
     }
   }
 
@@ -793,7 +672,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
         title: const Text(
           'New Sale',
           style: TextStyle(
-            color: primaryColor,
+            color: _CreateSaleScreenState.primaryColor,
             fontWeight: FontWeight.w800,
             fontSize: 19,
           ),
@@ -823,8 +702,6 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                       _buildOrderItemsSection(),
                       const SizedBox(height: 12),
                       _buildDiscountSection(),
-                      const SizedBox(height: 12),
-                      _buildGstSection(),
                       const SizedBox(height: 12),
                       _buildDeliveryChargesSection(),
                       const SizedBox(height: 12),
@@ -882,7 +759,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           const Text(
             'Sale Date',
             style: TextStyle(
-              color: primaryColor,
+              color: _CreateSaleScreenState.primaryColor,
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -916,7 +793,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                     child: Text(
                       _formatDate(_selectedSaleDate),
                       style: const TextStyle(
-                        color: primaryColor,
+                        color: _CreateSaleScreenState.primaryColor,
                         fontWeight: FontWeight.w700,
                         fontSize: 13,
                       ),
@@ -969,7 +846,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                 child: Text(
                   'Customer',
                   style: TextStyle(
-                    color: primaryColor,
+                    color: _CreateSaleScreenState.primaryColor,
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1165,7 +1042,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: primaryColor,
+                      color: _CreateSaleScreenState.primaryColor,
                       fontWeight: FontWeight.w700,
                       fontSize: 12,
                     ),
@@ -1252,7 +1129,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    color: primaryColor,
+                    color: _CreateSaleScreenState.primaryColor,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1335,7 +1212,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
               child: Text(
                 'Customer Site',
                 style: TextStyle(
-                  color: primaryColor,
+                  color: _CreateSaleScreenState.primaryColor,
                   fontWeight: FontWeight.w700,
                   fontSize: 12,
                 ),
@@ -1423,7 +1300,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           const Text(
             'Branches',
             style: TextStyle(
-              color: primaryColor,
+              color: _CreateSaleScreenState.primaryColor,
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -1532,7 +1409,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           const Text(
             'Add Products',
             style: TextStyle(
-              color: primaryColor,
+              color: _CreateSaleScreenState.primaryColor,
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -1671,7 +1548,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      color: primaryColor,
+                      color: _CreateSaleScreenState.primaryColor,
                       fontWeight: FontWeight.w700,
                       fontSize: 11,
                     ),
@@ -1690,7 +1567,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
             Text(
               _formatCurrency(price),
               style: const TextStyle(
-                color: primaryColor,
+                color: _CreateSaleScreenState.primaryColor,
                 fontSize: 11,
                 fontWeight: FontWeight.w800,
               ),
@@ -1775,7 +1652,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              color: primaryColor,
+              color: _CreateSaleScreenState.primaryColor,
               fontSize: 12,
               fontWeight: FontWeight.w800,
             ),
@@ -1817,7 +1694,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
               icon: const Icon(Icons.add, size: 18),
               label: const Text('Add Product'),
               style: FilledButton.styleFrom(
-                backgroundColor: secondaryColor,
+                backgroundColor: _CreateSaleScreenState.secondaryColor,
                 padding: const EdgeInsets.symmetric(vertical: 12),
               ),
             ),
@@ -1842,7 +1719,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                 child: Text(
                   'Sale Items',
                   style: TextStyle(
-                    color: primaryColor,
+                    color: _CreateSaleScreenState.primaryColor,
                     fontSize: 14,
                     fontWeight: FontWeight.w800,
                   ),
@@ -1892,7 +1769,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           Text(
             'No products added',
             style: TextStyle(
-              color: primaryColor,
+              color: _CreateSaleScreenState.primaryColor,
               fontWeight: FontWeight.w700,
               fontSize: 12,
             ),
@@ -1944,7 +1821,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        color: primaryColor,
+                        color: _CreateSaleScreenState.primaryColor,
                         fontWeight: FontWeight.w800,
                         fontSize: 11,
                       ),
@@ -1974,49 +1851,104 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 9),
-          ResponsiveFieldRow(
-            breakpoint: 520,
-            spacing: 8,
-            fields: [
-              _numberEditor(
-                label: 'Quantity',
-                value: item.quantity,
-                onChanged: (value) {
-                  if (value == null || value <= 0) return;
-
-                  setState(() {
-                    _saleItems[index] = item.copyWith(quantity: value);
-                  });
-                },
+          const SizedBox(height: 10),
+          // Quantity stepper (with editable field) + Price + GST in one row
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _stepperButton(
+                icon: Icons.remove_circle_outline,
+                enabled: item.quantity > 1,
+                onTap: () => setState(() {
+                  _saleItems[index] = item.copyWith(
+                    quantity: item.quantity - 1,
+                  );
+                }),
               ),
-              _numberEditor(
-                label: 'Price',
-                value: item.sellingPrice,
-                onChanged: (value) {
-                  if (value == null || value < 0) return;
-
-                  setState(() {
-                    _saleItems[index] = item.copyWith(sellingPrice: value);
-                  });
-                },
+              const SizedBox(width: 6),
+              SizedBox(
+                width: 58,
+                child: TextField(
+                  controller: TextEditingController(
+                    text: _formatNumberForInput(item.quantity),
+                  ),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: _CreateSaleScreenState.primaryColor,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 8,
+                    ),
+                    filled: true,
+                    fillColor: backgroundColor,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(7),
+                      borderSide: const BorderSide(color: borderColor),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(7),
+                      borderSide: const BorderSide(color: borderColor),
+                    ),
+                  ),
+                  onChanged: (val) {
+                    final parsed = double.tryParse(val.trim());
+                    if (parsed != null && parsed > 0) {
+                      setState(() {
+                        _saleItems[index] = item.copyWith(quantity: parsed);
+                      });
+                    }
+                  },
+                ),
               ),
-              _numberEditor(
-                label: 'GST %',
-                value: item.gstRate,
-                onChanged: (value) {
-                  if (value == null || value < 0) return;
-                  setState(() {
-                    _saleItems[index] = item.copyWith(gstRate: value);
-                  });
-                },
+              const SizedBox(width: 6),
+              _stepperButton(
+                icon: Icons.add_circle_outline,
+                onTap: () => setState(() {
+                  _saleItems[index] = item.copyWith(
+                    quantity: item.quantity + 1,
+                  );
+                }),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _numberEditor(
+                  label: 'Price',
+                  value: item.sellingPrice,
+                  onChanged: (value) {
+                    if (value == null || value < 0) return;
+
+                    setState(() {
+                      _saleItems[index] = item.copyWith(sellingPrice: value);
+                    });
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _numberEditor(
+                  label: 'GST %',
+                  value: item.gstRate,
+                  onChanged: (value) {
+                    if (value == null || value < 0) return;
+                    setState(() {
+                      _saleItems[index] = item.copyWith(gstRate: value);
+                    });
+                  },
+                ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: 4,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               const Text(
                 'Line Total',
@@ -2025,7 +1957,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
               Text(
                 _formatCurrency(item.lineTotal),
                 style: const TextStyle(
-                  color: primaryColor,
+                  color: _CreateSaleScreenState.primaryColor,
                   fontWeight: FontWeight.w800,
                   fontSize: 12,
                 ),
@@ -2033,6 +1965,29 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _stepperButton({
+    required IconData icon,
+    bool enabled = true,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: enabled ? secondaryColor : backgroundColor,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Icon(
+          icon,
+          size: 18,
+          color: enabled ? Colors.white : tertiaryColor,
+        ),
       ),
     );
   }
@@ -2072,7 +2027,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
       ),
       style: const TextStyle(
         fontSize: 11,
-        color: primaryColor,
+        color: _CreateSaleScreenState.primaryColor,
         fontWeight: FontWeight.w600,
       ),
     );
@@ -2093,7 +2048,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                 Text(
                   'Discount',
                   style: TextStyle(
-                    color: primaryColor,
+                    color: _CreateSaleScreenState.primaryColor,
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                   ),
@@ -2137,7 +2092,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
               ),
               style: const TextStyle(
                 fontSize: 12,
-                color: primaryColor,
+                color: _CreateSaleScreenState.primaryColor,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -2225,61 +2180,6 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     }
   }
 
-  Widget _buildGstSection() {
-    return _sectionCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'GST',
-            style: TextStyle(
-              color: primaryColor,
-              fontSize: 14,
-              fontWeight: FontWeight.w800,
-            ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'GST is calculated automatically based on the products added.',
-            style: TextStyle(color: tertiaryColor, fontSize: 11),
-          ),
-          const SizedBox(height: 10),
-
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-            decoration: BoxDecoration(
-              color: backgroundColor,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: borderColor),
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Total GST',
-                  style: TextStyle(
-                    color: tertiaryColor,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  _formatCurrency(_totalGst),
-                  style: const TextStyle(
-                    color: primaryColor,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _buildDeliveryChargesSection() {
     return _sectionCard(
       child: Column(
@@ -2288,7 +2188,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           const Text(
             'Delivery Charges',
             style: TextStyle(
-              color: primaryColor,
+              color: _CreateSaleScreenState.primaryColor,
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -2314,7 +2214,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
-        color: primaryColor,
+        color: _CreateSaleScreenState.primaryColor,
         borderRadius: BorderRadius.circular(11),
       ),
       child: Column(
@@ -2472,7 +2372,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           const Text(
             'Payment Method',
             style: TextStyle(
-              color: primaryColor,
+              color: _CreateSaleScreenState.primaryColor,
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -2584,7 +2484,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                             style: TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 12,
-                              color: primaryColor,
+                              color: _CreateSaleScreenState.primaryColor,
                             ),
                           ),
                         ],
@@ -2685,7 +2585,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
-                              color: primaryColor,
+                              color: _CreateSaleScreenState.primaryColor,
                             ),
                           ),
                         );
@@ -2777,7 +2677,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           const Text(
             'Fulfillment',
             style: TextStyle(
-              color: primaryColor,
+              color: _CreateSaleScreenState.primaryColor,
               fontSize: 14,
               fontWeight: FontWeight.w800,
             ),
@@ -2901,7 +2801,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
         ),
         style: FilledButton.styleFrom(
-          backgroundColor: secondaryColor,
+          backgroundColor: _CreateSaleScreenState.secondaryColor,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
@@ -3246,7 +3146,7 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
           icon: const Icon(Icons.check_circle, color: Colors.green, size: 48),
           title: const Text(
             'Sale Created',
-            style: TextStyle(color: primaryColor, fontWeight: FontWeight.w800),
+            style: TextStyle(color: _CreateSaleScreenState.primaryColor, fontWeight: FontWeight.w800),
           ),
           content: Text(
             invoiceNumber == null
@@ -3360,44 +3260,24 @@ class _CreateSaleScreenState extends State<CreateSaleScreen> {
     TextInputType? keyboardType,
     int maxLines = 1,
     ValueChanged<String>? onChanged,
+    List<TextInputFormatter>? inputFormatters,
   }) {
+    final formatters = inputFormatters ??
+        (keyboardType == TextInputType.phone
+            ? [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ]
+            : null);
+
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
+      inputFormatters: formatters,
       maxLines: maxLines,
       onChanged: onChanged,
       decoration: _inputDecoration(label: label, hint: hint, prefixIcon: icon),
-      style: const TextStyle(color: primaryColor, fontSize: 12),
-    );
-  }
-
-  Widget _dialogField({
-    required TextEditingController controller,
-    required String label,
-    String? hint,
-    TextInputType? keyboardType,
-    int maxLines = 1,
-  }) {
-    return TextField(
-      controller: controller,
-      keyboardType: keyboardType,
-      maxLines: maxLines,
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        filled: true,
-        fillColor: backgroundColor,
-        isDense: true,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(9),
-          borderSide: const BorderSide(color: borderColor),
-        ),
-        enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(9),
-          borderSide: const BorderSide(color: borderColor),
-        ),
-      ),
-      style: const TextStyle(fontSize: 12, color: primaryColor),
+      style: const TextStyle(color: _CreateSaleScreenState.primaryColor, fontSize: 12),
     );
   }
 
@@ -3741,6 +3621,195 @@ class _SaleItem {
       quantity: quantity ?? this.quantity,
       sellingPrice: sellingPrice ?? this.sellingPrice,
       gstRate: gstRate ?? this.gstRate,
+    );
+  }
+}
+
+
+class _CreateSaleAddSiteDialog extends StatefulWidget {
+  final String customerId;
+  final CustomerSiteService customerSiteService;
+
+  const _CreateSaleAddSiteDialog({
+    required this.customerId,
+    required this.customerSiteService,
+  });
+
+  @override
+  State<_CreateSaleAddSiteDialog> createState() =>
+      _CreateSaleAddSiteDialogState();
+}
+
+class _CreateSaleAddSiteDialogState extends State<_CreateSaleAddSiteDialog> {
+  final _siteNameController = TextEditingController();
+  final _addressController = TextEditingController();
+  final _contactPersonController = TextEditingController();
+  final _contactPhoneController = TextEditingController();
+  final _notesController = TextEditingController();
+  bool _isSaving = false;
+  String? _errorMessage;
+
+  @override
+  void dispose() {
+    _siteNameController.dispose();
+    _addressController.dispose();
+    _contactPersonController.dispose();
+    _contactPhoneController.dispose();
+    _notesController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveSite() async {
+    final siteName = _siteNameController.text.trim();
+    final address = _addressController.text.trim();
+
+    if (siteName.isEmpty || address.isEmpty) {
+      setState(() {
+        _errorMessage = 'Site name and address are required.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isSaving = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await widget.customerSiteService.createCustomerSite(
+        customerId: widget.customerId,
+        siteName: siteName,
+        siteAddress: address,
+        contactPerson: _contactPersonController.text.trim().isNotEmpty
+            ? _contactPersonController.text.trim()
+            : null,
+        contactPhone: _contactPhoneController.text.trim().isNotEmpty
+            ? _contactPhoneController.text.trim()
+            : null,
+        notes: _notesController.text.trim().isNotEmpty
+            ? _notesController.text.trim()
+            : null,
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSaving = false;
+        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(
+        'Add New Site',
+        style: TextStyle(
+          color: _CreateSaleScreenState.primaryColor,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_errorMessage != null) ...[
+              Container(
+                padding: const EdgeInsets.all(8),
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: Colors.red.shade50,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: Colors.red.shade200),
+                ),
+                child: Text(
+                  _errorMessage!,
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 13),
+                ),
+              ),
+            ],
+            TextFormField(
+              controller: _siteNameController,
+              decoration: const InputDecoration(
+                labelText: 'Site Name *',
+                hintText: 'Example: Patel Residence',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _addressController,
+              decoration: const InputDecoration(
+                labelText: 'Site Address *',
+                hintText: 'Full delivery address',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              maxLines: 3,
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _contactPersonController,
+              decoration: const InputDecoration(
+                labelText: 'Contact Person',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _contactPhoneController,
+              decoration: const InputDecoration(
+                labelText: 'Contact Phone',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              keyboardType: TextInputType.phone,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(10),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextFormField(
+              controller: _notesController,
+              decoration: const InputDecoration(
+                labelText: 'Notes',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              maxLines: 2,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _isSaving ? null : () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _isSaving ? null : _saveSite,
+          style: FilledButton.styleFrom(
+            backgroundColor: _CreateSaleScreenState.secondaryColor,
+          ),
+          child: _isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Text('Save Site'),
+        ),
+      ],
     );
   }
 }

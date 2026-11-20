@@ -18,7 +18,8 @@ class CustomerProvider extends ChangeNotifier {
   String? _errorMessage;
 
   String _searchQuery = '';
-  String? _typeFilter; // 'Retailer', 'Contractor', 'Walk-in', or null
+  String? _typeFilter; // 'Retailer', 'IHB', 'Contractor', 'Other', or null (All)
+  String _balanceFilter = 'all'; // 'all', 'due', 'credit', 'zero'
 
   // Detail view state
   CustomerModel? _selectedCustomer;
@@ -36,18 +37,65 @@ class CustomerProvider extends ChangeNotifier {
         _saleRepository = saleRepository,
         _paymentRepository = paymentRepository;
 
+  List<CustomerModel> get allCustomers => _customers;
+
+  int get totalCount => _customers.length;
+
+  int get retailersCount => _customers
+      .where((c) => c.customerType?.toLowerCase().trim() == 'retailer')
+      .length;
+
+  int get ihbCount => _customers
+      .where((c) => c.customerType?.toLowerCase().trim() == 'ihb')
+      .length;
+
+  int get contractorsCount => _customers
+      .where((c) => c.customerType?.toLowerCase().trim() == 'contractor')
+      .length;
+
+  int get otherCount => _customers.where((c) {
+        final t = c.customerType?.toLowerCase().trim();
+        return t == null ||
+            t.isEmpty ||
+            (t != 'retailer' && t != 'ihb' && t != 'contractor');
+      }).length;
+
   List<CustomerModel> get customers {
+    final query = _searchQuery.trim().toLowerCase();
+
     return _customers.where((c) {
-      final matchesQuery = _searchQuery.isEmpty ||
-          c.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          c.customerCode.toLowerCase().contains(_searchQuery.toLowerCase()) ||
-          (c.phone != null && c.phone!.contains(_searchQuery));
+      final matchesQuery = query.isEmpty ||
+          c.name.toLowerCase().contains(query) ||
+          c.customerCode.toLowerCase().contains(query) ||
+          (c.phone != null && c.phone!.contains(query)) ||
+          (c.address != null && c.address!.toLowerCase().contains(query));
 
-      final matchesType = _typeFilter == null ||
-          _typeFilter!.isEmpty ||
-          c.customerType?.toLowerCase() == _typeFilter!.toLowerCase();
+      bool matchesType = true;
+      if (_typeFilter != null && _typeFilter!.isNotEmpty) {
+        final filterLower = _typeFilter!.toLowerCase().trim();
+        final custTypeLower = c.customerType?.toLowerCase().trim();
 
-      return matchesQuery && matchesType;
+        if (filterLower == 'other') {
+          matchesType = custTypeLower == null ||
+              custTypeLower.isEmpty ||
+              (custTypeLower != 'retailer' &&
+                  custTypeLower != 'ihb' &&
+                  custTypeLower != 'contractor');
+        } else {
+          matchesType = custTypeLower == filterLower;
+        }
+      }
+
+      bool matchesBalance = true;
+      if (_balanceFilter == 'due') {
+        matchesBalance = c.currentBalance > 0.01;
+      } else if (_balanceFilter == 'credit') {
+        matchesBalance = c.currentBalance < -0.01;
+      } else if (_balanceFilter == 'zero') {
+        matchesBalance = c.currentBalance.abs() <= 0.01;
+      }
+
+      return matchesQuery && matchesType && matchesBalance;
     }).toList();
   }
 
@@ -55,6 +103,7 @@ class CustomerProvider extends ChangeNotifier {
   String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
   String? get typeFilter => _typeFilter;
+  String get balanceFilter => _balanceFilter;
 
   CustomerModel? get selectedCustomer => _selectedCustomer;
   List<CustomerSiteModel> get customerSites => _customerSites;
@@ -70,6 +119,18 @@ class CustomerProvider extends ChangeNotifier {
 
   void setTypeFilter(String? type) {
     _typeFilter = type;
+    notifyListeners();
+  }
+
+  void setBalanceFilter(String filter) {
+    _balanceFilter = filter;
+    notifyListeners();
+  }
+
+  void clearFilters() {
+    _searchQuery = '';
+    _typeFilter = null;
+    _balanceFilter = 'all';
     notifyListeners();
   }
 
@@ -98,6 +159,7 @@ class CustomerProvider extends ChangeNotifier {
     String? customerCode,
     double creditLimit = 0.0,
     double openingBalance = 0.0,
+    String openingBalanceType = 'debit',
     String? notes,
   }) async {
     try {
@@ -109,6 +171,7 @@ class CustomerProvider extends ChangeNotifier {
         customerCode: customerCode,
         creditLimit: creditLimit,
         openingBalance: openingBalance,
+        openingBalanceType: openingBalanceType,
         notes: notes,
       );
       _customers.insert(0, created);

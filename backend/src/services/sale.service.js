@@ -1,20 +1,56 @@
 const mongoose = require("mongoose");
 
+const isValidObjectId = (value) => {
+  return mongoose.Types.ObjectId.isValid(value);
+};
+
+const executeWithRetry = async (fn, maxRetries = 3) => {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try {
+      const result = await fn(session);
+      await session.commitTransaction();
+      return result;
+    } catch (error) {
+      if (session.inTransaction()) {
+        await session.abortTransaction();
+      }
+      const isWriteConflict =
+        error.code === 112 ||
+        (error.message && error.message.includes("WriteConflict"));
+
+      if (isWriteConflict && attempt < maxRetries) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 200));
+        continue;
+      }
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+  }
+};
+
 const Sale = require("../models/sale.model");
 const SaleItem = require("../models/saleItem.model");
 const Customer = require("../models/customer.model");
 const CustomerSite = require("../models/customerSite.model");
 const Branch = require("../models/branch.model");
 const Product = require("../models/product.model");
+const Order = require("../models/order.model");
 
-const { decreaseStock } = require("./inventory.service");
+const Payment = require("../models/payment.model");
+const CustomerLedger = require("../models/customerLedger.model");
 const { createPayment } = require("./payment.service");
 const { createLedgerEntry } = require("./customerLedger.service");
-const { incrementDailyBook } = require("./dailyBook.service");
+const { incrementDailyBook, syncDailyBookForDate } = require("./dailyBook.service");
 const { getNextInvoiceNumber } = require("./counter.service");
+const { createOrderForSale } = require("./order.service");
+const { decreaseStock, increaseStock } = require("./inventory.service");
 
 const VALID_PAYMENT_TYPES = [
   "cash",
+  "upi",
   "credit",
   "cod",
 ];
@@ -30,7 +66,9 @@ const createSale = async ({
   saleData,
   items,
   paymentData,
+  deliveryData,
   createdBy,
+  session: externalSession,
 }) => {
   if (!saleData) {
     throw new Error("Sale data is required");
@@ -50,6 +88,13 @@ const createSale = async ({
 
   if (!saleData.fulfillmentBranchId) {
     throw new Error("Fulfillment branch is required");
+  }
+
+  if (
+    deliveryData &&
+    !String(deliveryData.deliveryAddress || "").trim()
+  ) {
+    throw new Error("Delivery address is required");
   }
 
   if (!saleData.saleDate) {
@@ -185,7 +230,7 @@ if (expectedTaxableAmount < 0) {
 }
 
 if (
-  Math.abs(taxableAmount - expectedTaxableAmount) > 0.01
+  Math.abs(taxableAmount - expectedTaxableAmount) > 0.05
 ) {
   throw new Error(
     "Taxable amount does not match subtotal minus discount"
@@ -197,19 +242,25 @@ const expectedTaxAmount =
   sgstAmount +
   igstAmount;
 
-if (Math.abs(taxAmount - expectedTaxAmount) > 0.01) {
+if (Math.abs(taxAmount - expectedTaxAmount) > 0.05) {
   throw new Error(
     "Tax amount does not match GST breakdown"
   );
 }
 
+const roundOff =
+  saleData.roundOff !== undefined && saleData.roundOff !== null
+    ? Number(saleData.roundOff)
+    : 0;
+
 const expectedTotalAmount =
   taxableAmount +
   taxAmount +
-  deliveryCharges;
+  deliveryCharges +
+  roundOff;
 
 if (
-  Math.abs(totalAmount - expectedTotalAmount) > 0.01
+  Math.abs(totalAmount - expectedTotalAmount) > 0.05
 ) {
   throw new Error(
     "Total amount does not match sale calculation"
@@ -230,6 +281,9 @@ if (
   // These details are stored directly on the sale.
 
   if (paymentData) {
+    if (!paymentData.amount && paymentData.amountPaid) {
+      paymentData.amount = paymentData.amountPaid;
+    }
     if (
       !paymentData.amount ||
       Number(paymentData.amount) <= 0
@@ -260,17 +314,20 @@ if (
     }
   }
 
-  // Cash sale must be fully paid at sale time.
-  if (saleData.paymentType === "cash" && !paymentData) {
+  // Cash or UPI sale must be fully paid at sale time.
+  if (["cash", "upi"].includes(saleData.paymentType) && !paymentData) {
     throw new Error(
-      "Full payment is required for a cash sale"
+      `Full payment is required for a ${saleData.paymentType} sale`
     );
   }
 
-  const session = await mongoose.startSession();
+  const isInternalSession = !externalSession;
+  const session = externalSession || (await mongoose.startSession());
 
   try {
-    session.startTransaction();
+    if (isInternalSession) {
+      session.startTransaction();
+    }
 
     // --------------------------------------------------
     // Validate branches
@@ -367,10 +424,9 @@ if (
         );
       }
 
-      if (!item.unit) {
-        throw new Error(
-          "Unit is required for every sale item"
-        );
+      if (!item.unit || !String(item.unit).trim()) {
+        const prod = await Product.findById(item.productId).session(session);
+        item.unit = (prod && prod.unit) ? prod.unit : "Nos";
       }
 
       if (
@@ -442,7 +498,7 @@ if (
     // --------------------------------------------------
 
    const invoiceNumber =
-  await getNextInvoiceNumber(session);
+  saleData.invoiceNumber || (await getNextInvoiceNumber(session));
 
 const saleAmount = Number(
   saleData.totalAmount.toString()
@@ -454,25 +510,13 @@ const paidAmount = paymentData
 
 let paymentStatus;
 
-if (paidAmount === saleAmount) {
+if (Math.abs(paidAmount - saleAmount) <= 0.05) {
   paymentStatus = "paid";
 } else if (paidAmount > 0) {
   paymentStatus = "partial";
 } else {
   paymentStatus = "pending";
 }
-
-console.log(
-  "SALE DATA BEFORE CREATE:",
-  {
-    ...saleData,
-    invoiceNumber,
-    customerName,
-    customerPhone,
-    paymentStatus,
-    createdBy,
-  }
-);
 
 const saleResult = await Sale.create(
   [
@@ -482,10 +526,11 @@ const saleResult = await Sale.create(
       customerName,
       customerPhone,
       paymentStatus,
+      deliveryAddress: deliveryData?.deliveryAddress ?? '',
       createdBy,
     },
   ],
-  { session }
+  { session, ordered: true }
 );
 
 const createdSale = saleResult[0];
@@ -508,7 +553,7 @@ const createdSale = saleResult[0];
             lineTotal: item.lineTotal,
           },
         ],
-        { session }
+        { session, ordered: true }
       );
 
       saleItems.push(saleItemResult[0]);
@@ -528,26 +573,42 @@ const createdSale = saleResult[0];
       });
     }
 
+    let order = null;
+    let orderItems = [];
+
+    if (deliveryData) {
+      const deliveryOrder = await createOrderForSale({
+        sale: createdSale,
+        saleItems,
+        deliveryData,
+        createdBy,
+        session,
+      });
+
+      order = deliveryOrder.order;
+      orderItems = deliveryOrder.orderItems;
+    }
+
     // --------------------------------------------------
     // Payment validation
     // --------------------------------------------------
 
-   if (paymentData) {
-  if (paidAmount > saleAmount) {
-    throw new Error(
-      `Payment cannot exceed sale amount of ${saleAmount}`
-    );
-  }
+    if (paymentData) {
+      if (paidAmount > saleAmount + 0.05) {
+        throw new Error(
+          `Payment cannot exceed sale amount of ${saleAmount}`
+        );
+      }
 
-  if (
-    saleData.paymentType === "cash" &&
-    paidAmount !== saleAmount
-  ) {
-    throw new Error(
-      "Cash sale must be fully paid"
-    );
-  }
-}
+      if (
+        (saleData.paymentType === "cash" || saleData.paymentType === "upi") &&
+        Math.abs(paidAmount - saleAmount) > 0.05
+      ) {
+        throw new Error(
+          `${saleData.paymentType.toUpperCase()} sale must be fully paid`
+        );
+      }
+    }
 
     // --------------------------------------------------
     // Create initial payment
@@ -560,9 +621,11 @@ const createdSale = saleResult[0];
         paymentData: {
           ...paymentData,
           saleId: createdSale._id,
-          customerId: createdSale.customerId,
+          customerId: createdSale.customerId || undefined,
           branchId: paymentData.branchId,
           receivedBy: createdBy,
+          referenceNumber: paymentData.referenceNumber,
+          notes: paymentData.notes,
         },
         session,
       });
@@ -621,9 +684,9 @@ await createdSale.save({ session });
 
     if (createdSale.paymentType === "cash") {
       saleDailyBookIncrements.cashSales = saleAmount;
-    }
-
-    if (
+    } else if (createdSale.paymentType === "upi") {
+      saleDailyBookIncrements.upiSales = saleAmount;
+    } else if (
       createdSale.paymentType === "credit" ||
       createdSale.paymentType === "cod"
     ) {
@@ -680,11 +743,33 @@ await createdSale.save({ session });
       );
     }
 
-    await session.commitTransaction();
+    // Ensure 100% synchronization of daily books with authoritative records
+    await syncDailyBookForDate(
+      createdSale.sellingBranchId,
+      createdSale.saleDate,
+      session
+    );
+    if (
+      paymentData &&
+      paymentData.branchId &&
+      String(paymentData.branchId) !== String(createdSale.sellingBranchId)
+    ) {
+      await syncDailyBookForDate(
+        paymentData.branchId,
+        paymentData.paymentDate,
+        session
+      );
+    }
+
+    if (isInternalSession) {
+      await session.commitTransaction();
+    }
 
     return {
       sale: createdSale,
       saleItems,
+      order,
+      orderItems,
       payment,
       dailyBook: saleDailyBook,
       paymentDailyBook,
@@ -692,33 +777,208 @@ await createdSale.save({ session });
       outstandingAmount,
     };
   } catch (error) {
-  console.error("========== SALE CREATE FAILED ==========");
+    if (isInternalSession && session.inTransaction()) {
+      await session.abortTransaction();
+    }
 
-  console.error("ERROR MESSAGE:", error.message);
+    throw error;
+  } finally {
+    if (isInternalSession) {
+      await session.endSession();
+    }
+  }
+};
 
-  console.error("ERROR NAME:", error.name);
+const deleteSale = async (saleId) => {
+  if (!isValidObjectId(saleId)) {
+    throw new Error("Invalid sale ID");
+  }
 
-  console.error(
-    "ERROR DETAILS:",
-    JSON.stringify(error, null, 2)
-  );
+  return executeWithRetry(async (session) => {
+    const sale = await Sale.findById(saleId).session(session);
+    if (!sale) {
+      throw new Error("Sale not found");
+    }
 
-  console.error(
-    "MONGO VALIDATION DETAILS:",
-    JSON.stringify(
-      error.errInfo?.details,
-      null,
-      2
-    )
-  );
+    const branchId = sale.fulfillmentBranchId || sale.sellingBranchId;
+    const saleDate = sale.saleDate;
+    const isCash = sale.paymentType.toLowerCase() === "cash";
+    const isCredit = sale.paymentType.toLowerCase() === "credit";
+    const finalAmount = Number(
+      sale.finalAmount
+        ? sale.finalAmount.toString()
+        : sale.totalAmount.toString()
+    );
 
-  console.error("========================================");
+    const payments = await Payment.find({ saleId: sale._id }).session(session);
+    let totalPaid = 0;
+    let cashPaid = 0;
+    let upiPaid = 0;
+    let bankPaid = 0;
 
-  await session.abortTransaction();
-  throw error;
-}
+    const paymentIds = payments.map((p) => p._id);
+
+    for (const p of payments) {
+      const pAmt = Number(p.amount ? p.amount.toString() : 0);
+      totalPaid += pAmt;
+      if (p.paymentMode === "cash") cashPaid += pAmt;
+      else if (p.paymentMode === "upi") upiPaid += pAmt;
+      else if (p.paymentMode === "bank") bankPaid += pAmt;
+    }
+
+    const saleItems = await SaleItem.find({ saleId: sale._id }).session(session);
+    for (const item of saleItems) {
+      await increaseStock({
+        productId: item.productId,
+        branchId: branchId,
+        quantity: Number(item.quantity.toString()),
+        unit: item.unit,
+        createdBy: sale.createdBy,
+        referenceType: "sale_deletion",
+        referenceId: sale._id,
+        description: `Stock restored due to deletion of invoice ${sale.invoiceNumber}`,
+        session,
+      });
+    }
+
+    await incrementDailyBook(
+      branchId,
+      saleDate,
+      {
+        totalSales: -finalAmount,
+        cashSales: isCash ? -finalAmount : 0,
+        creditSales: isCredit ? -finalAmount : 0,
+        totalCollections: -totalPaid,
+        cashReceived: -cashPaid,
+        upiReceived: -upiPaid,
+        bankReceived: -bankPaid,
+      },
+      session
+    );
+
+    await Order.deleteMany({ saleId: sale._id }).session(session);
+    await SaleItem.deleteMany({ saleId: sale._id }).session(session);
+    await Payment.deleteMany({ saleId: sale._id }).session(session);
+    await CustomerLedger.deleteMany({
+      $or: [
+        { referenceId: sale._id },
+        { referenceId: { $in: paymentIds } },
+      ],
+    }).session(session);
+    await Sale.deleteOne({ _id: sale._id }).session(session);
+
+    await syncDailyBookForDate(branchId, saleDate, session);
+
+    return { success: true, deletedSaleId: saleId };
+  });
+};
+
+const updateSale = async ({
+  saleId,
+  saleData,
+  items,
+  paymentData,
+  deliveryData,
+  createdBy,
+}) => {
+  if (!isValidObjectId(saleId)) {
+    throw new Error("Invalid sale ID");
+  }
+
+  return executeWithRetry(async (session) => {
+    const oldSale = await Sale.findById(saleId).session(session);
+    if (!oldSale) {
+      throw new Error("Sale not found for update");
+    }
+
+    const branchId = oldSale.fulfillmentBranchId || oldSale.sellingBranchId;
+    const isCash = oldSale.paymentType.toLowerCase() === "cash";
+    const isCredit = oldSale.paymentType.toLowerCase() === "credit";
+    const finalAmount = Number(
+      oldSale.finalAmount
+        ? oldSale.finalAmount.toString()
+        : oldSale.totalAmount.toString()
+    );
+
+    const oldPayments = await Payment.find({ saleId: oldSale._id }).session(
+      session
+    );
+    let totalPaid = 0;
+    let cashPaid = 0;
+    let upiPaid = 0;
+    let bankPaid = 0;
+    const oldPaymentIds = oldPayments.map((p) => p._id);
+
+    for (const p of oldPayments) {
+      const pAmt = Number(p.amount ? p.amount.toString() : 0);
+      totalPaid += pAmt;
+      if (p.paymentMode === "cash") cashPaid += pAmt;
+      else if (p.paymentMode === "upi") upiPaid += pAmt;
+      else if (p.paymentMode === "bank") bankPaid += pAmt;
+    }
+
+    const oldSaleItems = await SaleItem.find({ saleId: oldSale._id }).session(
+      session
+    );
+    for (const item of oldSaleItems) {
+      await increaseStock({
+        productId: item.productId,
+        branchId: branchId,
+        quantity: Number(item.quantity.toString()),
+        unit: item.unit,
+        createdBy: createdBy || oldSale.createdBy,
+        referenceType: "sale_update_reversal",
+        referenceId: oldSale._id,
+        description: `Stock restored for edit of invoice ${oldSale.invoiceNumber}`,
+        session,
+      });
+    }
+
+    await incrementDailyBook(
+      branchId,
+      oldSale.saleDate,
+      {
+        totalSales: -finalAmount,
+        cashSales: isCash ? -finalAmount : 0,
+        creditSales: isCredit ? -finalAmount : 0,
+        totalCollections: -totalPaid,
+        cashReceived: -cashPaid,
+        upiReceived: -upiPaid,
+        bankReceived: -bankPaid,
+      },
+      session
+    );
+
+    await Order.deleteMany({ saleId: oldSale._id }).session(session);
+    await SaleItem.deleteMany({ saleId: oldSale._id }).session(session);
+    await Payment.deleteMany({ saleId: oldSale._id }).session(session);
+    await CustomerLedger.deleteMany({
+      $or: [
+        { referenceId: oldSale._id },
+        { referenceId: { $in: oldPaymentIds } },
+      ],
+    }).session(session);
+    await Sale.deleteOne({ _id: oldSale._id }).session(session);
+
+    await syncDailyBookForDate(branchId, oldSale.saleDate, session);
+
+    saleData._id = oldSale._id;
+    saleData.invoiceNumber = oldSale.invoiceNumber;
+    const newSaleResult = await createSale({
+      saleData,
+      items,
+      paymentData,
+      deliveryData,
+      createdBy: createdBy || oldSale.createdBy,
+      session,
+    });
+
+    return newSaleResult;
+  });
 };
 
 module.exports = {
   createSale,
+  deleteSale,
+  updateSale,
 };

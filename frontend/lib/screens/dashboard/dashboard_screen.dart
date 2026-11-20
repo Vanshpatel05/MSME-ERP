@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/branch_provider.dart';
 import '../../providers/dashboard_provider.dart';
 import '../../widgets/error_state_widget.dart';
@@ -34,15 +35,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final dashboard = context.watch<DashboardProvider>();
+    final auth = context.watch<AuthProvider>();
+    final userName = auth.user?.name.trim() ?? '';
 
     return ResponsiveScaffold(
-      title: 'Business Overview',
+      title: userName.isEmpty ? 'Business Overview' : userName,
       currentRoute: '/dashboard',
       actions: [
         IconButton(
-          tooltip: 'Refresh',
-          icon: const Icon(Icons.refresh, size: 20),
-          onPressed: _loadData,
+          tooltip: 'Profile & Logout',
+          icon: const Icon(Icons.account_circle_outlined, size: 22),
+          onPressed: _showProfileDialog,
         ),
       ],
       body: RefreshIndicator(
@@ -60,42 +63,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Key Metrics Cards
-                    _buildMetricsCards(dashboard.metrics),
+                    // Today's Sales Hero Card
+                    _buildTodaySalesHero(dashboard.metrics),
                     const SizedBox(height: 24),
 
                     // Operational Shortcuts
                     _buildOperationalShortcuts(context),
                     const SizedBox(height: 24),
 
-                    // Two column layout for Desktop: Collections breakdown + Stock alerts
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        if (constraints.maxWidth >= 950) {
-                          return Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                flex: 5,
-                                child: _buildCollectionsCard(dashboard.metrics),
-                              ),
-                              const SizedBox(width: 20),
-                              Expanded(
-                                flex: 5,
-                                child: _buildStockAttentionCard(dashboard),
-                              ),
-                            ],
-                          );
-                        }
-                        return Column(
-                          children: [
-                            _buildCollectionsCard(dashboard.metrics),
-                            const SizedBox(height: 20),
-                            _buildStockAttentionCard(dashboard),
-                          ],
-                        );
-                      },
-                    ),
+                    // Today's Expenses
+                    _buildMetricsRow(dashboard.metrics),
+                    const SizedBox(height: 24),
+
+                    // Low Stock Alerts
+                    _buildStockAttentionCard(dashboard),
 
                     const SizedBox(height: 24),
 
@@ -107,6 +88,156 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ),
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // TODAY'S SALES HERO
+  // ---------------------------------------------------------------------------
+
+  Widget _buildTodaySalesHero(DashboardMetrics m) {
+    final total = m.todaySales;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(24),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E2433),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF1E2433).withValues(alpha: 0.2),
+            blurRadius: 15,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                "TODAY'S SALES",
+                style: TextStyle(
+                  color: Color(0xFF94A3B8),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.0,
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  Formatters.formatDate(DateTime.now()),
+                  style: const TextStyle(
+                    color: Color(0xFFCBD5E1),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          CurrencyText(
+            Formatters.currency(m.todaySales),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 34,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${m.todaySalesCount} invoice${m.todaySalesCount == 1 ? '' : 's'} today',
+            style: const TextStyle(color: Color(0xFF94A3B8), fontSize: 13),
+          ),
+          const SizedBox(height: 18),
+          const Divider(color: Color(0xFF334155), height: 1),
+          const SizedBox(height: 14),
+          _buildHeroBreakdownRow(
+            label: 'Cash',
+            amount: m.todayCashSales,
+            total: total,
+            color: const Color(0xFFF97316),
+          ),
+          const SizedBox(height: 12),
+          _buildHeroBreakdownRow(
+            label: 'UPI',
+            amount: m.todayUpiSales,
+            total: total,
+            color: const Color(0xFF60A5FA),
+          ),
+          const SizedBox(height: 12),
+          _buildHeroBreakdownRow(
+            label: 'Credit',
+            amount: m.todayCreditSales,
+            total: total,
+            color: const Color(0xFFFBBF24),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeroBreakdownRow({
+    required String label,
+    required double amount,
+    required double total,
+    required Color color,
+  }) {
+    final pct = total > 0 ? (amount / total * 100).round() : 0;
+
+    return Row(
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: Color(0xFFE2E8F0),
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        CurrencyText(
+          Formatters.currency(amount),
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(width: 10),
+        SizedBox(
+          width: 42,
+          child: Text(
+            '$pct%',
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              color: Color(0xFF94A3B8),
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // QUICK ACTIONS
+  // ---------------------------------------------------------------------------
 
   Widget _buildOperationalShortcuts(BuildContext context) {
     return Column(
@@ -122,47 +253,68 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        GridView.count(
-          crossAxisCount: 2,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 16,
-          childAspectRatio: 1.2,
-          children: [
-            _buildQuickActionTile(
-              context,
-              icon: Icons.shopping_cart_outlined,
-              label: 'New Sale',
-              iconColor: const Color(0xFFF97316),
-              bgColor: const Color(0xFFFFF7ED),
-              onTap: () => context.go('/sales/create'),
-            ),
-            _buildQuickActionTile(
-              context,
-              icon: Icons.inventory_2_outlined,
-              label: 'Add Stock',
-              iconColor: const Color(0xFF1E293B),
-              bgColor: const Color(0xFFF1F5F9),
-              onTap: () => context.go('/inventory'),
-            ),
-            _buildQuickActionTile(
-              context,
-              icon: Icons.person_add_outlined,
-              label: 'Add Customer',
-              iconColor: const Color(0xFF1E293B),
-              bgColor: const Color(0xFFF1F5F9),
-              onTap: () => context.go('/customers'),
-            ),
-            _buildQuickActionTile(
-              context,
-              icon: Icons.bar_chart_outlined,
-              label: 'Daily Report',
-              iconColor: const Color(0xFF1E293B),
-              bgColor: const Color(0xFFF1F5F9),
-              onTap: () => context.go('/daily-books'),
-            ),
-          ],
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final crossAxisCount = constraints.maxWidth >= 700 ? 3 : 2;
+            return GridView.count(
+              crossAxisCount: crossAxisCount,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 16,
+              crossAxisSpacing: 16,
+              childAspectRatio: 1.35,
+              children: [
+                _buildQuickActionTile(
+                  context,
+                  icon: Icons.point_of_sale_outlined,
+                  label: 'New Sale',
+                  iconColor: const Color(0xFFF97316),
+                  bgColor: const Color(0xFFFFF7ED),
+                  onTap: () => context.go('/sales/create'),
+                ),
+                _buildQuickActionTile(
+                  context,
+                  icon: Icons.book_outlined,
+                  label: 'Customer Ledger',
+                  iconColor: const Color(0xFFD97706),
+                  bgColor: const Color(0xFFFEF3C7),
+                  onTap: () => context.go('/customer-ledger'),
+                ),
+                _buildQuickActionTile(
+                  context,
+                  icon: Icons.local_shipping_outlined,
+                  label: 'Orders & Deliveries',
+                  iconColor: const Color(0xFF0F766E),
+                  bgColor: const Color(0xFFF0FDFA),
+                  onTap: () => context.go('/orders'),
+                ),
+                _buildQuickActionTile(
+                  context,
+                  icon: Icons.monetization_on_outlined,
+                  label: 'Expenses',
+                  iconColor: const Color(0xFFDC2626),
+                  bgColor: const Color(0xFFFEF2F2),
+                  onTap: () => context.go('/expenses'),
+                ),
+                _buildQuickActionTile(
+                  context,
+                  icon: Icons.assignment_return_outlined,
+                  label: 'Sales Return',
+                  iconColor: const Color(0xFF7C3AED),
+                  bgColor: const Color(0xFFF5F3FF),
+                  onTap: () => context.go('/sales-returns'),
+                ),
+                _buildQuickActionTile(
+                  context,
+                  icon: Icons.swap_horiz_outlined,
+                  label: 'Stock Transfer',
+                  iconColor: const Color(0xFF0284C7),
+                  bgColor: const Color(0xFFF0F9FF),
+                  onTap: () => context.go('/stock-transfers'),
+                ),
+              ],
+            );
+          },
         ),
       ],
     );
@@ -202,13 +354,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
               child: Icon(icon, size: 28, color: iconColor),
             ),
-            const SizedBox(height: 16),
-            Text(
-              label,
-              style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: AppColors.textPrimary,
+            const SizedBox(height: 14),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Text(
+                label,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textPrimary,
+                ),
               ),
             ),
           ],
@@ -217,123 +373,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _buildMetricsCards(DashboardMetrics m) {
-    return Column(
-      children: [
-        // Total Sales Dark Card
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1E2433),
-            borderRadius: BorderRadius.circular(16),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF1E2433).withValues(alpha: 0.2),
-                blurRadius: 15,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'TOTAL SALES',
-                    style: TextStyle(
-                      color: Color(0xFF94A3B8),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 1.0,
-                    ),
-                  ),
-                  Icon(
-                    Icons.trending_up,
-                    color: Colors.white.withValues(alpha: 0.7),
-                    size: 20,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              CurrencyText(
-                Formatters.currency(m.totalSales),
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 32,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.arrow_upward,
-                    color: Color(0xFF4ADE80),
-                    size: 14,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: CurrencyText(
-                      'Cash: ${Formatters.compactCurrency(m.cashSales)} • Credit: ${Formatters.compactCurrency(m.creditSales)}',
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 13,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        // Other Metrics
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final crossAxisCount = constraints.maxWidth >= 600 ? 3 : 2;
-            return GridView.count(
-              crossAxisCount: crossAxisCount,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-              childAspectRatio: 1.3,
-              children: [
-                _buildSmallMetricCard(
-                  title: 'COLLECTIONS',
-                  value: Formatters.compactCurrency(m.totalCollections),
-                  subtitle:
-                      'Cash: ${Formatters.compactCurrency(m.cashReceived)}',
-                ),
-                _buildSmallMetricCard(
-                  title: 'OUTSTANDING',
-                  value: Formatters.compactCurrency(m.totalOutstanding),
-                  subtitle: '${m.totalCustomers} customers',
-                ),
-                if (constraints.maxWidth >= 600)
-                  _buildSmallMetricCard(
-                    title: 'EXPENSES',
-                    value: Formatters.compactCurrency(m.totalExpenses),
-                    subtitle: 'Recorded',
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
+  // ---------------------------------------------------------------------------
+  // KEY METRICS ROW
+  // ---------------------------------------------------------------------------
 
-  Widget _buildSmallMetricCard({
-    required String title,
-    required String value,
-    required String subtitle,
-  }) {
+  Widget _buildMetricsRow(DashboardMetrics m) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -347,202 +391,206 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
+      child: Row(
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: AppColors.textSecondary,
-              letterSpacing: 0.5,
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(10),
             ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+            child: const Icon(
+              Icons.monetization_on_outlined,
+              size: 22,
+              color: Color(0xFFDC2626),
+            ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(width: 14),
           Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "TODAY'S EXPENSES",
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textSecondary,
+                    letterSpacing: 0.5,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 4),
+                CurrencyText(
+                  Formatters.currency(m.todayExpenses),
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 2),
-          Text(
-            subtitle,
-            style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+          const Text(
+            'Recorded today',
+            style: TextStyle(fontSize: 12, color: AppColors.textMuted),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildCollectionsCard(DashboardMetrics m) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.02),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                'Cash Collection Breakdown',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-              Icon(
-                Icons.account_balance_wallet_outlined,
-                size: 20,
-                color: AppColors.textSecondary,
-              ),
-            ],
-          ),
-          const SizedBox(height: 24),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final detailsWidth = constraints.maxWidth < 420
-                  ? constraints.maxWidth
-                  : constraints.maxWidth - 104;
+  // ---------------------------------------------------------------------------
+  // EMPLOYEE PROFILE & LOGOUT
+  // ---------------------------------------------------------------------------
 
-              return Wrap(
-                spacing: 24,
-                runSpacing: 16,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Container(
-                    width: 80,
-                    height: 80,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    child: const Icon(
-                      Icons.pie_chart,
-                      color: Color(0xFFCBD5E1),
-                      size: 40,
-                    ),
-                  ),
-                  SizedBox(
-                    width: detailsWidth,
-                    child: Column(
-                      children: [
-                        _buildCollectionRow(
-                          'UPI',
-                          m.upiReceived,
-                          const Color(0xFF1E293B),
-                        ),
-                        const SizedBox(height: 12),
-                        _buildCollectionRow(
-                          'Cash',
-                          m.cashReceived,
-                          const Color(0xFFF97316),
-                        ),
-                        const SizedBox(height: 12),
-                        const Divider(height: 1),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          runSpacing: 4,
-                          children: [
-                            const Text(
-                              'TOTAL CASH',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.textSecondary,
-                              ),
-                            ),
-                            CurrencyText(
-                              Formatters.currency(
-                                m.cashReceived + m.upiReceived,
-                              ),
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
+  Future<void> _showProfileDialog() async {
+    final auth = context.read<AuthProvider>();
+    final user = auth.user;
+    final branchProvider = context.read<BranchProvider>();
+    final branchName = branchProvider.selectedBranchName;
 
-  Widget _buildCollectionRow(String label, double amount, Color color) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Row(
+    final userName = user?.name ?? '';
+    final initials = userName
+        .split(' ')
+        .where((part) => part.isNotEmpty)
+        .map((part) => part[0].toUpperCase())
+        .take(2)
+        .join();
+
+    await showDialog(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
             children: [
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(shape: BoxShape.circle, color: color),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
+              CircleAvatar(
+                radius: 26,
+                backgroundColor: AppColors.primary,
                 child: Text(
-                  label,
+                  initials,
                   style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                    fontWeight: FontWeight.w500,
+                    color: Colors.white,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      userName.isEmpty ? 'User' : userName,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (user?.employeeCode.isNotEmpty == true)
+                      Text(
+                        'ID: ${user!.employeeCode}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _profileRow(
+                icon: Icons.phone_outlined,
+                label: 'Mobile',
+                value: (user?.phone ?? '').isEmpty ? '-' : user!.phone,
+              ),
+              const SizedBox(height: 10),
+              _profileRow(
+                icon: Icons.store_outlined,
+                label: 'Current Branch',
+                value: branchName,
+              ),
+              const SizedBox(height: 10),
+              _profileRow(
+                icon: Icons.badge_outlined,
+                label: 'Role',
+                value: user?.role ?? '-',
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () async {
+                Navigator.pop(ctx);
+                await auth.logout();
+              },
+              icon: const Icon(Icons.logout, size: 18),
+              label: const Text('Logout'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.error,
+                foregroundColor: Colors.white,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _profileRow({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Row(
+      children: [
+        Icon(icon, size: 18, color: AppColors.textMuted),
+        const SizedBox(width: 10),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 12,
+            color: AppColors.textMuted,
           ),
         ),
-        const SizedBox(width: 8),
-        CurrencyText(
-          Formatters.currency(amount),
-          style: const TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+        const Spacer(),
+        Expanded(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // LOW STOCK ALERTS
+  // ---------------------------------------------------------------------------
 
   Widget _buildStockAttentionCard(DashboardProvider dashboard) {
     final alerts = dashboard.stockAlerts;
@@ -622,7 +670,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              item.product?.name ?? 'Product ${item.productId}',
+                              item.product?.name ?? 'Product Item',
                               style: const TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700,
@@ -654,6 +702,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ],
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // RECENT INVOICES
+  // ---------------------------------------------------------------------------
 
   Widget _buildRecentSalesSection(
     DashboardProvider dashboard,
@@ -739,7 +791,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'Inv ${sale.invoiceNumber} - ${sale.effectiveCustomerName}',
+                              sale.effectiveCustomerName,
                               style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.bold,
@@ -750,7 +802,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              '${Formatters.formatDate(sale.saleDate)} • ${sale.paymentStatus}',
+                              Formatters.formatDate(sale.saleDate),
                               style: const TextStyle(
                                 fontSize: 12,
                                 color: AppColors.textSecondary,
@@ -772,6 +824,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                           const SizedBox(height: 4),
                           _buildPaymentStatusText(sale.paymentStatus),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Inv ${sale.invoiceNumber}',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              color: AppColors.textMuted,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ],
                       ),
                     ],

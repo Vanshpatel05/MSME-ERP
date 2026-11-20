@@ -17,6 +17,7 @@ const isValidObjectId = (value) => {
 const getInventory = async (req, res) => {
   try {
     const inventory = await Inventory.find()
+      .populate("productId")
       .sort({
         branchId: 1,
         productId: 1,
@@ -80,9 +81,11 @@ const getInventoryByBranch = async (req, res) => {
     const inventory =
       await Inventory.find({
         branchId,
-      }).sort({
-        productId: 1,
-      });
+      })
+        .populate("productId")
+        .sort({
+          productId: 1,
+        });
 
     res.status(200).json(inventory);
   } catch (error) {

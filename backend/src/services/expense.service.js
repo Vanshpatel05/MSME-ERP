@@ -342,6 +342,8 @@ const createExpense = async (
 const getExpenses =
   async () => {
     return Expense.find()
+      .populate("branchId", "name code")
+      .populate("createdBy", "name")
       .sort({
         expenseDate: -1,
         createdAt: -1,
@@ -369,7 +371,9 @@ const getExpenseById =
     const expense =
       await Expense.findById(
         expenseId
-      );
+      )
+        .populate("branchId", "name code")
+        .populate("createdBy", "name");
 
     if (!expense) {
       throw new Error(
@@ -400,10 +404,13 @@ const getExpensesByBranch =
 
     return Expense.find({
       branchId,
-    }).sort({
-      expenseDate: -1,
-      createdAt: -1,
-    });
+    })
+      .populate("branchId", "name code")
+      .populate("createdBy", "name")
+      .sort({
+        expenseDate: -1,
+        createdAt: -1,
+      });
   };
 
 // --------------------------------------------------

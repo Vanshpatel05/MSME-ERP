@@ -4,6 +4,7 @@ const Payment = require("../models/payment.model");
 
 const {
   receivePayment,
+  receiveCustomerPayment,
   getPaymentsByCustomer,
   getPaymentsBySale,
 } = require("../services/payment.service");
@@ -155,6 +156,7 @@ const receivePaymentController = async (
 ) => {
   try {
     const {
+      customerId,
       saleId,
       amount,
       paymentMode,
@@ -182,7 +184,6 @@ const receivePaymentController = async (
     // ----------------------------------------------
 
     if (
-      !saleId ||
       amount === undefined ||
       amount === null ||
       !paymentMode ||
@@ -191,14 +192,7 @@ const receivePaymentController = async (
       return res.status(400).json({
         success: false,
         message:
-          "saleId, amount, paymentMode and branchId are required",
-      });
-    }
-
-    if (!isValidObjectId(saleId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid sale ID",
+          "amount, paymentMode and branchId are required",
       });
     }
 
@@ -210,11 +204,140 @@ const receivePaymentController = async (
     }
 
     // ----------------------------------------------
-    // Receive payment
+    // If saleId is provided -> receive against sale
     // ----------------------------------------------
 
-    const result = await receivePayment({
+    if (saleId) {
+      if (!isValidObjectId(saleId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid sale ID",
+        });
+      }
+
+      const result = await receivePayment({
+        saleId,
+        amount,
+        paymentMode,
+        paymentDate,
+        branchId,
+        receivedBy,
+        referenceNumber,
+        notes,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Payment received successfully",
+        data: result,
+      });
+    }
+
+    // ----------------------------------------------
+    // If customerId is provided -> receive customer payment
+    // ----------------------------------------------
+
+    if (customerId) {
+      if (!isValidObjectId(customerId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid customer ID",
+        });
+      }
+
+      const result = await receiveCustomerPayment({
+        customerId,
+        amount,
+        paymentMode,
+        paymentDate,
+        branchId,
+        receivedBy,
+        referenceNumber,
+        notes,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Customer payment received successfully",
+        data: result,
+      });
+    }
+
+    return res.status(400).json({
+      success: false,
+      message: "Either saleId or customerId is required",
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createPaymentController = async (req, res, next) => {
+  try {
+    const {
+      customerId,
       saleId,
+      amount,
+      paymentMode,
+      paymentDate,
+      branchId,
+      referenceNumber,
+      notes,
+    } = req.body;
+
+    if (!req.user || !req.user.userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authenticated user information is missing",
+      });
+    }
+
+    const receivedBy = req.user.userId;
+
+    if (!amount || Number(amount) <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid amount is required",
+      });
+    }
+
+    if (!branchId || !isValidObjectId(branchId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid branch ID is required",
+      });
+    }
+
+    // If saleId is present, receive payment against the sale
+    if (saleId && isValidObjectId(saleId)) {
+      const result = await receivePayment({
+        saleId,
+        amount,
+        paymentMode,
+        paymentDate,
+        branchId,
+        receivedBy,
+        referenceNumber,
+        notes,
+      });
+
+      return res.status(201).json({
+        success: true,
+        message: "Payment received against sale successfully",
+        data: result,
+      });
+    }
+
+    // Otherwise, receive payment against the customer account (advance / ledger payment)
+    if (!customerId || !isValidObjectId(customerId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Either valid saleId or customerId is required",
+      });
+    }
+
+    const result = await receiveCustomerPayment({
+      customerId,
       amount,
       paymentMode,
       paymentDate,
@@ -226,7 +349,7 @@ const receivePaymentController = async (
 
     return res.status(201).json({
       success: true,
-      message: "Payment received successfully",
+      message: "Customer payment received successfully",
       data: result,
     });
   } catch (error) {
@@ -244,4 +367,5 @@ module.exports = {
   getPaymentsByCustomerController,
   getPaymentsBySaleController,
   receivePaymentController,
+  createPaymentController,
 };

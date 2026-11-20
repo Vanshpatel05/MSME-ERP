@@ -9,6 +9,7 @@ const Product = require("../models/product.model");
 const Sale = require("../models/sale.model");
 const SaleItem = require("../models/saleItem.model");
 const User = require("../models/user.model");
+const Payment = require("../models/payment.model");
 
 const VALID_PAYMENT_TYPES = [
   "cash",
@@ -20,13 +21,147 @@ const isValidObjectId = (id) => {
   return mongoose.Types.ObjectId.isValid(id);
 };
 
+const getOrdersWithDetails = async (filter = {}) => {
+  const orders = await Order.find(filter)
+    .sort({ orderDate: -1, createdAt: -1 })
+    .populate("saleId")
+    .populate("customerId")
+    .populate("sellingBranchId")
+    .populate("fulfillmentBranchId")
+    .populate("siteId")
+    .lean();
+
+  if (orders.length === 0) {
+    return orders;
+  }
+
+  const orderItems = await OrderItem.find({
+    orderId: { $in: orders.map((order) => order._id) },
+  })
+    .populate("productId")
+    .lean();
+
+  const itemsByOrderId = new Map();
+
+  for (const item of orderItems) {
+    const orderId = item.orderId.toString();
+    const items = itemsByOrderId.get(orderId) || [];
+    items.push(item);
+    itemsByOrderId.set(orderId, items);
+  }
+
+  const saleIds = orders
+    .map((o) => (o.saleId ? (o.saleId._id || o.saleId) : null))
+    .filter(Boolean);
+
+  const payments = await Payment.find({
+    saleId: { $in: saleIds },
+  }).lean();
+
+  const paymentsBySaleId = new Map();
+  for (const p of payments) {
+    const sId = p.saleId ? p.saleId.toString() : "";
+    if (!sId) continue;
+    const list = paymentsBySaleId.get(sId) || [];
+    list.push(p);
+    paymentsBySaleId.set(sId, list);
+  }
+
+  return orders.map((order) => {
+    let saleObj = order.saleId;
+    if (saleObj && typeof saleObj === "object" && saleObj._id) {
+      const sId = saleObj._id.toString();
+      const salePayments = paymentsBySaleId.get(sId) || [];
+      let totalPaid = 0;
+      for (const sp of salePayments) {
+        totalPaid += Number(sp.amount?.toString() || 0);
+      }
+      const totalAmount = Number(saleObj.totalAmount?.toString() || 0);
+      const outstandingAmount = Math.max(0, totalAmount - totalPaid);
+      saleObj = {
+        ...saleObj,
+        payments: salePayments,
+        paidAmount: totalPaid,
+        outstandingAmount,
+      };
+    }
+
+    return {
+      ...order,
+      saleId: saleObj,
+      items: itemsByOrderId.get(order._id.toString()) || [],
+    };
+  });
+};
+
+const createOrderForSale = async ({
+  sale,
+  saleItems,
+  deliveryData,
+  createdBy,
+  session,
+}) => {
+  const deliveryAddress = String(
+    deliveryData?.deliveryAddress || ""
+  ).trim();
+
+  if (!deliveryAddress) {
+    throw new Error("Delivery address is required");
+  }
+
+  const existingOrder = await Order.findOne({
+    saleId: sale._id,
+  }).session(session);
+
+  if (existingOrder) {
+    throw new Error("An order already exists for this sale");
+  }
+
+  const orderDocuments = await Order.create(
+    [
+      {
+        saleId: sale._id,
+        customerId: sale.customerId || null,
+        sellingBranchId: sale.sellingBranchId,
+        fulfillmentBranchId: sale.fulfillmentBranchId,
+        siteId: sale.siteId,
+        deliveryAddress,
+        deliveryCharges: sale.deliveryCharges,
+        paymentType: sale.paymentType,
+        status: "pending",
+        orderDate: sale.saleDate,
+        expectedDeliveryDate:
+          deliveryData.expectedDeliveryDate || undefined,
+        notes: deliveryData.notes,
+        createdBy,
+      },
+    ],
+    { session, ordered: true }
+  );
+
+  const order = orderDocuments[0];
+  const orderItems = await OrderItem.create(
+    saleItems.map((saleItem) => ({
+      orderId: order._id,
+      productId: saleItem.productId,
+      quantity: saleItem.quantity,
+      unitPrice: saleItem.sellingPrice,
+      discount: 0,
+      taxAmount: 0,
+      lineTotal: saleItem.lineTotal,
+    })),
+    { session, ordered: true }
+  );
+
+  return { order, orderItems };
+};
+
 // --------------------------------------------------
 // GET ALL ORDERS
 // --------------------------------------------------
 
 const getAllOrders = async () => {
-  return await Order.find()
-    .sort({ orderDate: -1, createdAt: -1 });
+  return getOrdersWithDetails();
 };
 
 // --------------------------------------------------
@@ -38,7 +173,7 @@ const getOrderById = async (orderId) => {
     throw new Error("Invalid order ID");
   }
 
-  const order = await Order.findById(orderId);
+  const [order] = await getOrdersWithDetails({ _id: orderId });
 
   if (!order) {
     throw new Error("Order not found");
@@ -62,12 +197,7 @@ const getOrdersByCustomer = async (customerId) => {
     throw new Error("Customer not found");
   }
 
-  return await Order.find({
-    customerId,
-  }).sort({
-    orderDate: -1,
-    createdAt: -1,
-  });
+  return getOrdersWithDetails({ customerId });
 };
 
 // --------------------------------------------------
@@ -85,11 +215,11 @@ const getOrdersByBranch = async (branchId) => {
     throw new Error("Branch not found");
   }
 
-  return await Order.find({
-    sellingBranchId: branchId,
-  }).sort({
-    orderDate: -1,
-    createdAt: -1,
+  return getOrdersWithDetails({
+    $or: [
+      { sellingBranchId: branchId },
+      { fulfillmentBranchId: branchId },
+    ],
   });
 };
 
@@ -558,7 +688,7 @@ const createOrder = async ({
 
     const orderDocuments = await Order.create(
       [finalOrderData],
-      { session }
+      { session, ordered: true }
     );
 
     const createdOrder = orderDocuments[0];
@@ -583,7 +713,7 @@ const createOrder = async ({
               lineTotal: item.lineTotal,
             },
           ],
-          { session }
+          { session, ordered: true }
         );
 
       orderItems.push(orderItemDocuments[0]);
@@ -607,10 +737,55 @@ const createOrder = async ({
   }
 };
 
+// --------------------------------------------------
+// UPDATE ORDER STATUS (DELIVERED, DISPATCHED, ETC.)
+// --------------------------------------------------
+
+const updateOrderStatus = async (
+  orderId,
+  { status, actualDeliveryDate, notes } = {}
+) => {
+  if (!isValidObjectId(orderId)) {
+    throw new Error("Invalid order ID");
+  }
+
+  const order = await Order.findById(orderId);
+  if (!order) {
+    throw new Error("Order not found");
+  }
+
+  if (!status) {
+    throw new Error("Order status is required");
+  }
+
+  const validStatuses = ["pending", "dispatched", "delivered", "cancelled"];
+  const normalizedStatus = status.toLowerCase().trim();
+  if (!validStatuses.includes(normalizedStatus)) {
+    throw new Error(
+      `Invalid order status. Allowed: ${validStatuses.join(", ")}`
+    );
+  }
+
+  order.status = normalizedStatus;
+  if (normalizedStatus === "delivered") {
+    order.actualDeliveryDate = actualDeliveryDate
+      ? new Date(actualDeliveryDate)
+      : (order.actualDeliveryDate || new Date());
+  }
+  if (notes !== undefined && notes !== null) {
+    order.notes = notes;
+  }
+
+  await order.save();
+  return getOrderById(orderId);
+};
+
 module.exports = {
   getAllOrders,
   getOrderById,
   getOrdersByCustomer,
   getOrdersByBranch,
   createOrder,
+  createOrderForSale,
+  updateOrderStatus,
 };

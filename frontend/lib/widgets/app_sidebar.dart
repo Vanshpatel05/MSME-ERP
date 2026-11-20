@@ -76,12 +76,6 @@ class AppSidebar extends StatelessWidget {
       route: '/customer-ledger',
       category: 'Customer Khata',
     ),
-    NavigationItem(
-      title: 'Receive Payment',
-      icon: Icons.payments_outlined,
-      route: '/payments/receive',
-      category: 'Customer Khata',
-    ),
 
     // 3. Products & Stock
     NavigationItem(

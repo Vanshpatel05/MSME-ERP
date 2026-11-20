@@ -1,4 +1,5 @@
-import '../core/network/api_client.dart';
+﻿import '../core/network/api_client.dart';
+import '../core/network/api_exception.dart';
 
 class CustomerSiteService {
   final ApiClient _apiClient = ApiClient();
@@ -17,7 +18,7 @@ class CustomerSiteService {
       '/customer-sites/customer/$customerId',
     );
 
-    final data = response['data'];
+    final data = response is List ? response : (response is Map && response.containsKey('data') ? response['data'] : response);
 
     if (data is! List) {
       throw ApiException(
@@ -48,7 +49,7 @@ class CustomerSiteService {
       '/customer-sites/$siteId',
     );
 
-    final data = response['data'];
+    final data = (response is Map && response.containsKey('data')) ? response['data'] : response;
 
     if (data is! Map) {
       throw ApiException(
@@ -60,8 +61,8 @@ class CustomerSiteService {
     return Map<String, dynamic>.from(data);
   }
 
-    Future<Map<String, dynamic>> createCustomerSite({
-    required String siteCode,
+  Future<Map<String, dynamic>> createCustomerSite({
+    String? siteCode,
     required String customerId,
     required String siteName,
     required String siteAddress,
@@ -69,20 +70,30 @@ class CustomerSiteService {
     String? contactPhone,
     String? notes,
   }) async {
+    final payload = <String, dynamic>{
+      'customerId': customerId,
+      'siteName': siteName,
+      'siteAddress': siteAddress,
+    };
+    if (siteCode != null && siteCode.trim().isNotEmpty) {
+      payload['siteCode'] = siteCode.trim();
+    }
+    if (contactPerson != null && contactPerson.trim().isNotEmpty) {
+      payload['contactPerson'] = contactPerson.trim();
+    }
+    if (contactPhone != null && contactPhone.trim().isNotEmpty) {
+      payload['contactPhone'] = contactPhone.trim();
+    }
+    if (notes != null && notes.trim().isNotEmpty) {
+      payload['notes'] = notes.trim();
+    }
+
     final response = await _apiClient.post(
       '/customer-sites',
-      body: {
-        'siteCode': siteCode,
-        'customerId': customerId,
-        'siteName': siteName,
-        'siteAddress': siteAddress,
-        'contactPerson': contactPerson,
-        'contactPhone': contactPhone,
-        'notes': notes,
-      },
+      body: payload,
     );
 
-    final data = response['data'];
+    final data = (response is Map && response.containsKey('data')) ? response['data'] : response;
 
     if (data is! Map) {
       throw ApiException(

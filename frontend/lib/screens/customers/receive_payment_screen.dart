@@ -144,7 +144,8 @@ class _ReceivePaymentScreenState extends State<ReceivePaymentScreen> {
     final customers = context.watch<CustomerProvider>().customers;
     CustomerModel? selectedCustomer;
     try {
-      selectedCustomer = customers.firstWhere((c) => c.id == _selectedCustomerId);
+      selectedCustomer =
+          customers.firstWhere((c) => c.id == _selectedCustomerId);
     } catch (_) {}
 
     return ResponsiveScaffold(
@@ -384,7 +385,12 @@ class _ReceivePaymentScreenState extends State<ReceivePaymentScreen> {
                         final p = _recentPayments[index];
                         CustomerModel? cust;
                         try {
-                          cust = customers.firstWhere((c) => c.id == p.customerId);
+                          cust = customers
+                              .cast<CustomerModel?>()
+                              .firstWhere(
+                                (c) => c?.id == p.customerId,
+                                orElse: () => null,
+                              );
                         } catch (_) {}
 
                         return ListTile(

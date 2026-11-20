@@ -1,8 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-
-import 'login_screen.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+import '../../core/constants/app_colors.dart';
+import '../../providers/auth_provider.dart';
+import '../../providers/branch_provider.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -12,93 +13,89 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> {
-  Timer? _splashTimer;
-
   @override
   void initState() {
     super.initState();
-
-    _splashTimer = Timer(const Duration(seconds: 2), () {
-      if (!mounted) return;
-
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => const LoginScreen(),
-        ),
-      );
-    });
+    _checkAuth();
   }
 
-  @override
-  void dispose() {
-    _splashTimer?.cancel();
-    super.dispose();
+  Future<void> _checkAuth() async {
+    await Future.delayed(const Duration(milliseconds: 700));
+    if (!mounted) return;
+
+    final auth = context.read<AuthProvider>();
+    final branch = context.read<BranchProvider>();
+
+    if (auth.isAuthenticated) {
+      await branch.loadBranches();
+      if (!mounted) return;
+      context.go('/dashboard');
+    } else {
+      if (!mounted) return;
+      context.go('/login');
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF1F5F9),
+      backgroundColor: AppColors.primaryDark,
       body: Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // DCD Logo
             Container(
-              width: 150,
-              height: 150,
-              padding: const EdgeInsets.all(18),
+              width: 80,
+              height: 80,
               decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(28),
+                color: AppColors.accent,
+                borderRadius: BorderRadius.circular(20),
                 boxShadow: [
                   BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.08),
+                    color: AppColors.accent.withValues(alpha: 0.4),
                     blurRadius: 20,
-                    offset: const Offset(0, 8),
+                    offset: const Offset(0, 6),
                   ),
                 ],
               ),
-              child: Image.asset(
-                'assets/images/dcd_logo.jpeg',
-                fit: BoxFit.contain,
+              child: const Center(
+                child: Text(
+                  'DCD',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1,
+                  ),
+                ),
               ),
             ),
-
-            const SizedBox(height: 28),
-
+            const SizedBox(height: 24),
             const Text(
-              'DIPIKA CEMENT DEPO',
-              textAlign: TextAlign.center,
+              'Dipika Cement Depo',
               style: TextStyle(
-                color: Color(0xFF1E293B),
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.2,
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.3,
               ),
             ),
-
-            const SizedBox(height: 8),
-
+            const SizedBox(height: 6),
             const Text(
-              'BUILD WITH QUALITY',
+              'MSME Enterprise Resource Planning',
               style: TextStyle(
-                color: Color(0xFFF97316),
+                color: Color(0xFF94A3B8),
                 fontSize: 13,
-                fontWeight: FontWeight.w600,
-                letterSpacing: 1.5,
+                fontWeight: FontWeight.w500,
               ),
             ),
-
-            const SizedBox(height: 40),
-
+            const SizedBox(height: 36),
             const SizedBox(
-              width: 28,
-              height: 28,
+              width: 24,
+              height: 24,
               child: CircularProgressIndicator(
-                strokeWidth: 3,
-                color: Color(0xFFF97316),
+                strokeWidth: 2.5,
+                valueColor: AlwaysStoppedAnimation<Color>(AppColors.accent),
               ),
             ),
           ],

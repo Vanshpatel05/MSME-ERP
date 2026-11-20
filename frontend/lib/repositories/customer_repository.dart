@@ -48,6 +48,7 @@ class CustomerRepository {
     String? customerCode,
     double creditLimit = 0.0,
     double openingBalance = 0.0,
+    String openingBalanceType = 'debit',
     String? notes,
   }) async {
     final code = customerCode != null && customerCode.trim().isNotEmpty
@@ -61,6 +62,7 @@ class CustomerRepository {
       'status': 'active',
       'creditLimit': creditLimit,
       'openingBalance': openingBalance,
+      'openingBalanceType': openingBalanceType,
     };
 
     if (phone != null && phone.trim().isNotEmpty) {

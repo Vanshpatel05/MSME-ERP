@@ -5,6 +5,7 @@ node_modules/
 .env
 .env.*
 !.env.example
+!backend/.env.example
 
 # Logs
 *.log
@@ -40,3 +41,25 @@ coverage/
 **/ios/Flutter/ephemeral/
 **/ios/Flutter/Generated.xcconfig
 **/ios/Flutter/flutter_export_environment.sh
+
+# Desktop platforms ephemeral
+**/linux/flutter/ephemeral/
+**/macos/Flutter/ephemeral/
+**/windows/flutter/ephemeral/
+
+# Temporary and backup files
+*.tmp
+*.bak
+*.swp
+*~
+
+# AI agent harnesses and editor caches (prevent accidental re-creation)
+.kilo/
+.agent/
+.agents/
+.gemini/
+.gsd/
+adapters/
+model_capabilities.yaml
+GSD-STYLE.md
+PROJECT_RULES.md

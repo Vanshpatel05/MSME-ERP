@@ -39,6 +39,11 @@ const orderSchema = new mongoose.Schema(
       trim: true,
     },
 
+    deliveryCharges: {
+      type: mongoose.Schema.Types.Decimal128,
+      default: 0,
+    },
+
     paymentType: {
       type: String,
       required: true,

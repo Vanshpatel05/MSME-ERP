@@ -1,11 +1,12 @@
-import '../core/network/api_client.dart';
+﻿import '../core/network/api_client.dart';
+import '../core/network/api_exception.dart';
 
 class InventoryService {
   final ApiClient _apiClient = ApiClient();
 
   Future<List<Map<String, dynamic>>> getInventory() async {
     final response = await _apiClient.get('/inventory');
-    final rawData = response.containsKey('data') ? response['data'] : response;
+    final rawData = response is List ? response : (response is Map && response.containsKey('data') ? response['data'] : response);
 
     if (rawData is! List) {
       throw ApiException(
@@ -28,7 +29,7 @@ class InventoryService {
     }
 
     final response = await _apiClient.get('/inventory/branch/$branchId');
-    final rawData = response.containsKey('data') ? response['data'] : response;
+    final rawData = response is List ? response : (response is Map && response.containsKey('data') ? response['data'] : response);
 
     if (rawData is! List) {
       throw ApiException(

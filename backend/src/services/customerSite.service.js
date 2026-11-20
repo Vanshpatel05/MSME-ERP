@@ -4,15 +4,104 @@ const CustomerSite = require("../models/customerSite.model");
 const Customer = require("../models/customer.model");
 const Order = require("../models/order.model");
 const Sale = require("../models/sale.model");
+const Payment = require("../models/payment.model");
 
 const isValidObjectId = (id) => {
   return mongoose.Types.ObjectId.isValid(id);
 };
 
+const enrichSiteFinancials = async (sites) => {
+  if (!sites || sites.length === 0) return [];
+
+  const siteIds = sites.map((s) => s._id);
+
+  // Get sales grouped by siteId
+  const salesAgg = await Sale.aggregate([
+    {
+      $match: {
+        siteId: { $in: siteIds },
+      },
+    },
+    {
+      $group: {
+        _id: "$siteId",
+        totalInvoiced: { $sum: "$totalAmount" },
+        salesCount: { $sum: 1 },
+        saleIds: { $push: "$_id" },
+      },
+    },
+  ]);
+
+  const salesMap = new Map();
+  const allSaleIds = [];
+  for (const row of salesAgg) {
+    salesMap.set(row._id.toString(), {
+      totalInvoiced: Number(row.totalInvoiced ? row.totalInvoiced.toString() : 0),
+      salesCount: row.salesCount || 0,
+      saleIds: row.saleIds || [],
+    });
+    if (row.saleIds) {
+      allSaleIds.push(...row.saleIds);
+    }
+  }
+
+  // Get payments grouped by siteId or saleId
+  const paymentsAgg = await Payment.aggregate([
+    {
+      $match: {
+        $or: [
+          { siteId: { $in: siteIds } },
+          { saleId: { $in: allSaleIds } },
+        ],
+      },
+    },
+    {
+      $project: {
+        siteId: 1,
+        saleId: 1,
+        amount: 1,
+      },
+    },
+  ]);
+
+  const paymentsMap = new Map();
+  for (const p of paymentsAgg) {
+    let targetSiteId = p.siteId ? p.siteId.toString() : null;
+    if (!targetSiteId && p.saleId) {
+      for (const [sId, sData] of salesMap.entries()) {
+        if (sData.saleIds.some((id) => id.toString() === p.saleId.toString())) {
+          targetSiteId = sId;
+          break;
+        }
+      }
+    }
+    if (targetSiteId) {
+      const current = paymentsMap.get(targetSiteId) || 0;
+      paymentsMap.set(targetSiteId, current + Number(p.amount ? p.amount.toString() : 0));
+    }
+  }
+
+  return sites.map((site) => {
+    const sId = site._id.toString();
+    const sData = salesMap.get(sId) || { totalInvoiced: 0, salesCount: 0 };
+    const paid = paymentsMap.get(sId) || 0;
+    const invoiced = sData.totalInvoiced || 0;
+    const due = Math.round((invoiced - paid) * 100) / 100;
+
+    const doc = site.toObject ? site.toObject() : { ...site };
+    doc.totalInvoiced = invoiced;
+    doc.totalPaid = paid;
+    doc.outstanding = due;
+    doc.salesCount = sData.salesCount;
+    return doc;
+  });
+};
+
 // Get all customer sites
 const getAllCustomerSites = async () => {
-  return await CustomerSite.find()
+  const sites = await CustomerSite.find()
     .sort({ siteName: 1, createdAt: -1 });
+  return await enrichSiteFinancials(sites);
 };
 
 // Get one customer site
@@ -27,7 +116,8 @@ const getCustomerSiteById = async (siteId) => {
     throw new Error("Customer site not found");
   }
 
-  return customerSite;
+  const enriched = await enrichSiteFinancials([customerSite]);
+  return enriched[0];
 };
 
 // Get all sites belonging to a customer
@@ -42,8 +132,9 @@ const getCustomerSitesByCustomer = async (customerId) => {
     throw new Error("Customer not found");
   }
 
-  return await CustomerSite.find({ customerId })
+  const sites = await CustomerSite.find({ customerId })
     .sort({ siteName: 1, createdAt: -1 });
+  return await enrichSiteFinancials(sites);
 };
 
 // Create customer site
@@ -58,10 +149,6 @@ const createCustomerSite = async (data) => {
     contactPhone,
     notes,
   } = data;
-
-  if (!siteCode || !siteCode.trim()) {
-    throw new Error("Site code is required");
-  }
 
   if (!customerId || !isValidObjectId(customerId)) {
     throw new Error("Valid customer ID is required");
@@ -81,16 +168,27 @@ const createCustomerSite = async (data) => {
     throw new Error("Customer not found");
   }
 
-  const existingSite = await CustomerSite.findOne({
-    siteCode: siteCode.trim(),
-  });
+  let finalSiteCode = siteCode ? String(siteCode).trim() : "";
+  if (!finalSiteCode) {
+    const count = await CustomerSite.countDocuments();
+    finalSiteCode = `SITE-${String(count + 1).padStart(4, "0")}`;
+    let seq = count + 1;
+    while (await CustomerSite.exists({ siteCode: finalSiteCode })) {
+      seq++;
+      finalSiteCode = `SITE-${String(seq).padStart(4, "0")}`;
+    }
+  } else {
+    const existingSite = await CustomerSite.findOne({
+      siteCode: finalSiteCode,
+    });
 
-  if (existingSite) {
-    throw new Error("Site code already exists");
+    if (existingSite) {
+      throw new Error("Site code already exists");
+    }
   }
 
   return await CustomerSite.create({
-    siteCode: siteCode.trim(),
+    siteCode: finalSiteCode,
     customerId,
     siteName: siteName.trim(),
     siteAddress: siteAddress.trim(),

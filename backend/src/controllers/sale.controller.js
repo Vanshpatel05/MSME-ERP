@@ -6,6 +6,8 @@ const Payment = require("../models/payment.model");
 
 const {
   createSale,
+  deleteSale,
+  updateSale,
 } = require("../services/sale.service");
 
 // --------------------------------------------------
@@ -223,43 +225,59 @@ const getSalesByBranch = async (req, res, next) => {
 const searchSales = async (req, res, next) => {
   try {
     const query = req.query.q;
+    const dateQuery = req.query.date;
+    const startDate = req.query.startDate;
+    const endDate = req.query.endDate;
 
-    if (!query || !String(query).trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "Search query is required",
-      });
+    const filter = {};
+
+    if (query && String(query).trim()) {
+      const searchText = String(query).trim();
+      const escapedSearchText = searchText.replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&"
+      );
+      const searchRegex = new RegExp(escapedSearchText, "i");
+      filter.$or = [
+        { invoiceNumber: searchRegex },
+        { customerName: searchRegex },
+        { customerPhone: searchRegex },
+      ];
     }
 
-    const searchText = String(query).trim();
+    if (dateQuery) {
+      const d = new Date(dateQuery);
+      if (!isNaN(d.getTime())) {
+        const start = new Date(d);
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(d);
+        end.setHours(23, 59, 59, 999);
+        filter.saleDate = { $gte: start, $lte: end };
+      }
+    } else if (startDate || endDate) {
+      filter.saleDate = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        if (!isNaN(s.getTime())) {
+          s.setHours(0, 0, 0, 0);
+          filter.saleDate.$gte = s;
+        }
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        if (!isNaN(e.getTime())) {
+          e.setHours(23, 59, 59, 999);
+          filter.saleDate.$lte = e;
+        }
+      }
+    }
 
-    const escapedSearchText = searchText.replace(
-      /[.*+?^${}()|[\]\\]/g,
-      "\\$&"
-    );
-
-    const searchRegex = new RegExp(
-      escapedSearchText,
-      "i"
-    );
-
-    const sales = await Sale.find({
-      $or: [
-        {
-          invoiceNumber: searchRegex,
-        },
-        {
-          customerName: searchRegex,
-        },
-        {
-          customerPhone: searchRegex,
-        },
-      ],
-    })
+    const sales = await Sale.find(filter)
       .sort({
         saleDate: -1,
         createdAt: -1,
       })
+      .limit(50)
       .select(
         "_id invoiceNumber customerId customerName customerPhone sellingBranchId fulfillmentBranchId saleDate totalAmount paymentType paymentStatus invoiceRequired siteId"
       );
@@ -287,6 +305,7 @@ const createSaleController = async (
       saleData,
       items,
       paymentData,
+      deliveryData,
     } = req.body;
 
     // ----------------------------------------------
@@ -327,6 +346,7 @@ const createSaleController = async (
       saleData,
       items,
       paymentData,
+      deliveryData,
       createdBy,
     });
 
@@ -336,7 +356,87 @@ const createSaleController = async (
       data: result,
     });
   } catch (error) {
+    console.error("Create sale controller error:", error);
+    return res.status(error.statusCode || 400).json({
+      success: false,
+      message: error.message || "Failed to create sale",
+    });
+  }
+};
+
+const deleteSaleController = async (req, res, next) => {
+  try {
+    if (!req.user || req.user.role !== "admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Access denied. Only admin users can delete sales.",
+      });
+    }
+
+    const saleId = req.params.id;
+    if (!isValidObjectId(saleId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid sale ID",
+      });
+    }
+
+    const result = await deleteSale(saleId);
+    return res.status(200).json({
+      success: true,
+      message: "Sale deleted successfully",
+      data: result,
+    });
+  } catch (error) {
     next(error);
+  }
+};
+
+const updateSaleController = async (req, res, next) => {
+  try {
+    const saleId = req.params.id;
+    if (!isValidObjectId(saleId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid sale ID",
+      });
+    }
+
+    if (!req.user || !req.user.userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Authenticated user information is missing",
+      });
+    }
+
+    const { saleData, items, paymentData, deliveryData } = req.body;
+    if (!saleData || !Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "saleData and at least one item are required for update",
+      });
+    }
+
+    const result = await updateSale({
+      saleId,
+      saleData,
+      items,
+      paymentData,
+      deliveryData,
+      createdBy: req.user.userId,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Sale updated successfully",
+      data: result,
+    });
+  } catch (error) {
+    console.error("Update sale controller error:", error);
+    return res.status(error.statusCode || 400).json({
+      success: false,
+      message: error.message || "Failed to update sale",
+    });
   }
 };
 
@@ -351,4 +451,6 @@ module.exports = {
   getSalesByBranch,
   searchSales,
   createSaleController,
+  deleteSaleController,
+  updateSaleController,
 };

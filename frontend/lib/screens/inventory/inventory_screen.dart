@@ -1,395 +1,683 @@
 import 'package:flutter/material.dart';
-
-import '../../services/branch_service.dart';
-import '../../services/inventory_service.dart';
-import '../../services/product_service.dart';
+import 'package:provider/provider.dart';
+import '../../core/constants/app_colors.dart';
+import '../../core/utils/formatters.dart';
+import '../../models/inventory_model.dart';
+import '../../providers/branch_provider.dart';
+import '../../providers/inventory_provider.dart';
+import '../../widgets/empty_state_widget.dart';
+import '../../widgets/error_state_widget.dart';
+import '../../widgets/loading_indicator.dart';
+import '../../widgets/responsive_scaffold.dart';
+import '../../widgets/responsive_field_row.dart';
 
 class InventoryScreen extends StatefulWidget {
-  final String? initialBranchId;
-
-  const InventoryScreen({super.key, this.initialBranchId});
+  const InventoryScreen({super.key});
 
   @override
   State<InventoryScreen> createState() => _InventoryScreenState();
 }
 
 class _InventoryScreenState extends State<InventoryScreen> {
-  static const Color primaryColor = Color(0xFF1E293B);
-  static const Color secondaryColor = Color(0xFFF97316);
-  static const Color tertiaryColor = Color(0xFF64748B);
-  static const Color backgroundColor = Color(0xFFF1F5F9);
-
-  final InventoryService _inventoryService = InventoryService();
-  final ProductService _productService = ProductService();
-  final BranchService _branchService = BranchService();
-
-  List<Map<String, dynamic>> _inventory = [];
-  List<Map<String, dynamic>> _branches = [];
-  Map<String, String> _productNames = {};
-  Map<String, String> _branchNames = {};
-  String _selectedBranchId = '';
-  bool _isLoading = true;
-  String? _errorMessage;
+  final TextEditingController _searchController = TextEditingController();
 
   @override
   void initState() {
     super.initState();
-    _selectedBranchId = widget.initialBranchId ?? '';
-    _loadInventory();
-  }
-
-  Future<void> _loadInventory() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _loadData();
     });
-
-    try {
-      final results = await Future.wait([
-        _selectedBranchId.isEmpty
-            ? _inventoryService.getInventory()
-            : _inventoryService.getInventoryByBranch(_selectedBranchId),
-        _productService.getProducts(),
-        _branchService.getBranches(),
-      ]);
-
-      final inventory = results[0];
-      final products = results[1];
-      final branches = results[2];
-
-      final productNames = <String, String>{};
-      for (final product in products) {
-        final productId = product['_id']?.toString();
-        final productName = product['name']?.toString();
-        if (productId != null &&
-            productName != null &&
-            productName.trim().isNotEmpty) {
-          productNames[productId] = productName;
-        }
-      }
-      final branchNames = <String, String>{};
-      for (final branch in branches) {
-        final id = branch['_id']?.toString();
-        final code = branch['code']?.toString() ?? '';
-        final name = branch['name']?.toString() ?? '';
-        final address = branch['address']?.toString() ?? '';
-        if (id != null) {
-          branchNames[id] = [
-            code,
-            name,
-            address,
-          ].where((part) => part.isNotEmpty).toSet().join(' • ');
-        }
-      }
-
-      if (!mounted) return;
-
-      setState(() {
-        _inventory = inventory;
-        _productNames = productNames;
-        _branches = branches;
-        _branchNames = branchNames;
-        _isLoading = false;
-      });
-    } catch (error) {
-      if (!mounted) return;
-
-      setState(() {
-        _isLoading = false;
-        _errorMessage = error.toString();
-      });
-    }
   }
 
-  double _parseAmount(dynamic value) {
-    if (value == null) return 0;
-    if (value is num) return value.toDouble();
-    return double.tryParse(value.toString()) ?? 0;
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
-  String _productName(String? productId) {
-    if (productId == null || productId.isEmpty) {
-      return 'Unknown product';
-    }
+  void _loadData() {
+    final branchId = context.read<BranchProvider>().selectedBranchId;
+    context.read<InventoryProvider>().loadInventory(
+      branchId: branchId != null && branchId != 'all' ? branchId : null,
+    );
+  }
 
-    return _productNames[productId] ?? 'Unknown product';
+  void _showTransactionHistoryDialog(InventoryModel item) {
+    context.read<InventoryProvider>().loadTransactions(
+      branchId: item.branchId,
+      productId: item.productId,
+    );
+
+    showDialog(
+      context: context,
+      builder: (ctx) => Consumer<InventoryProvider>(
+        builder: (context, provider, _) {
+          return AlertDialog(
+            title: Row(
+              children: [
+                const Icon(Icons.history, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        item.product?.name ?? 'Product Stock Audit',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        'Audit Trail • ${item.branch?.code ?? 'Branch'}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            content: SizedBox(
+              width: 580,
+              height: 400,
+              child: Builder(
+                builder: (_) {
+                  if (provider.isLoadingTransactions) {
+                    return const LoadingIndicator(
+                      message: 'Loading transaction ledger...',
+                    );
+                  }
+
+                  final transactions = provider.transactions;
+                  if (transactions.isEmpty) {
+                    return const Center(
+                      child: Text(
+                        'No recorded inventory movement logs for this item.',
+                      ),
+                    );
+                  }
+
+                  return ListView.separated(
+                    itemCount: transactions.length,
+                    separatorBuilder: (_, __) => const Divider(height: 1),
+                    itemBuilder: (context, idx) {
+                      final tx = transactions[idx];
+                      final isPositive = tx.quantityChange > 0;
+                      return ListTile(
+                        dense: true,
+                        title: Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              tx.transactionType.toUpperCase(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 12,
+                                color: isPositive
+                                    ? AppColors.success
+                                    : AppColors.danger,
+                              ),
+                            ),
+                            Text(
+                              Formatters.formatDateTime(tx.createdAt),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppColors.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                        subtitle: Text(
+                          'Before: ${tx.previousQuantity} | After: ${tx.newQuantity} | Ref: ${tx.referenceId ?? '-'}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        trailing: Text(
+                          '${isPositive ? '+' : ''}${tx.quantityChange}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 14,
+                            color: isPositive
+                                ? AppColors.success
+                                : AppColors.danger,
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: backgroundColor,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        foregroundColor: primaryColor,
-        elevation: 1,
-        title: const Text(
-          'Inventory',
-          style: TextStyle(fontWeight: FontWeight.w700),
+    final inventoryProvider = context.watch<InventoryProvider>();
+    final branchProvider = context.watch<BranchProvider>();
+    final items = inventoryProvider.items;
+
+    return ResponsiveScaffold(
+      title: 'Branch Inventory & Stock',
+      currentRoute: '/inventory',
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.refresh),
+          tooltip: 'Refresh Inventory',
+          onPressed: _loadData,
         ),
-        actions: [
-          IconButton(
-            onPressed: _loadInventory,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: _buildBody(),
-    );
-  }
-
-  Widget _buildBody() {
-    if (_isLoading) {
-      return const Center(
-        child: CircularProgressIndicator(color: secondaryColor),
-      );
-    }
-
-    if (_errorMessage != null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.error_outline,
-                size: 48,
-                color: Colors.redAccent,
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Unable to load inventory',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Text(_errorMessage!, textAlign: TextAlign.center),
-              const SizedBox(height: 16),
-              ElevatedButton(
-                onPressed: _loadInventory,
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return RefreshIndicator(
-      onRefresh: _loadInventory,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+      ],
+      body: Column(
         children: [
-          DropdownButtonFormField<String>(
-            initialValue: _selectedBranchId,
-            decoration: const InputDecoration(
-              labelText: 'Stock branch',
-              prefixIcon: Icon(Icons.store_outlined),
-              border: OutlineInputBorder(),
-              filled: true,
-              fillColor: Colors.white,
+          // Filter & Search Header
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              border: Border(bottom: BorderSide(color: AppColors.border)),
             ),
-            items: [
-              const DropdownMenuItem(value: '', child: Text('All branches')),
-              ..._branches.map(
-                (branch) => DropdownMenuItem(
-                  value: branch['_id']?.toString() ?? '',
-                  child: Text(
-                    _branchNames[branch['_id']?.toString()] ?? 'Branch',
-                  ),
-                ),
-              ),
-            ],
-            onChanged: (value) {
-              if (value == null) return;
-              setState(() => _selectedBranchId = value);
-              _loadInventory();
-            },
-          ),
-          const SizedBox(height: 12),
-          _buildSummaryCard(),
-          const SizedBox(height: 12),
-          if (_inventory.isEmpty)
-            const Center(
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 40),
-                child: Text('No inventory records found.'),
-              ),
-            )
-          else
-            ...List.generate(_inventory.length, (index) {
-              final record = _inventory[index];
-              final productId = record['productId']?.toString() ?? '';
-              final availableQuantity = _parseAmount(
-                record['availableQuantity'],
-              );
-              final quantity = _parseAmount(record['quantity']);
-              final unit = record['unit']?.toString() ?? 'unit';
-              final branchId = record['branchId']?.toString() ?? '';
-              final branchName = _branchNames[branchId];
-              final isUnavailable = availableQuantity <= 0;
-
-              return Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: const Color(0xFFE2E8F0)),
-                ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: isUnavailable
-                            ? const Color(0xFFFFF7ED)
-                            : const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ResponsiveFieldRow(
+                  breakpoint: 560,
+                  fields: [
+                    TextField(
+                      controller: _searchController,
+                      decoration: InputDecoration(
+                        hintText:
+                            'Search stock by product name, code or category...',
+                        prefixIcon: const Icon(
+                          Icons.search,
+                          size: 20,
+                          color: AppColors.textMuted,
+                        ),
+                        suffixIcon: _searchController.text.isNotEmpty
+                            ? IconButton(
+                                icon: const Icon(Icons.clear, size: 18),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  inventoryProvider.setSearchQuery('');
+                                },
+                              )
+                            : null,
+                        contentPadding: const EdgeInsets.symmetric(
+                          vertical: 10,
+                          horizontal: 16,
+                        ),
+                        isDense: true,
                       ),
-                      child: Icon(
-                        isUnavailable
-                            ? Icons.warning_amber_rounded
-                            : Icons.inventory_2_outlined,
-                        color: isUnavailable ? secondaryColor : tertiaryColor,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _productName(productId),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: primaryColor,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Available: ${availableQuantity.toStringAsFixed(0)} $unit',
-                            style: const TextStyle(
-                              color: tertiaryColor,
-                              fontSize: 12,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'On hand: ${quantity.toStringAsFixed(0)} $unit',
-                            style: const TextStyle(
-                              color: tertiaryColor,
-                              fontSize: 12,
-                            ),
-                          ),
-                          if (_selectedBranchId.isEmpty &&
-                              branchName != null &&
-                              branchName.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(top: 4),
-                              child: Text(
-                                branchName,
-                                style: const TextStyle(
-                                  color: tertiaryColor,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      onChanged: (val) => inventoryProvider.setSearchQuery(val),
                     ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
+                        horizontal: 10,
+                        vertical: 8,
                       ),
                       decoration: BoxDecoration(
-                        color: isUnavailable
-                            ? const Color(0xFFFFEDD5)
-                            : const Color(0xFFE2E8F0),
-                        borderRadius: BorderRadius.circular(8),
+                        color: const Color(0xFFF1F5F9),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppColors.border),
                       ),
                       child: Text(
-                        isUnavailable ? 'Out of stock' : 'Available',
-                        style: TextStyle(
-                          color: isUnavailable ? secondaryColor : primaryColor,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
+                        branchProvider.isAllBranches
+                            ? 'All Branches (${items.length} Items)'
+                            : '${branchProvider.selectedBranch?.code} (${items.length} Items)',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary,
                         ),
                       ),
                     ),
                   ],
                 ),
-              );
-            }),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSummaryCard() {
-    final outOfStockCount = _inventory.where((item) {
-      final available = _parseAmount(item['availableQuantity']);
-      return available <= 0;
-    }).length;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: primaryColor,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: const Icon(
-              Icons.inventory_2_outlined,
-              color: Colors.white,
-              size: 24,
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Stock health',
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Text(
-                  '$outOfStockCount items out of stock',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                const SizedBox(height: 10),
+                // Status Filter Chips
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _statusChip(
+                        label: 'All Stock',
+                        filterKey: 'all',
+                        currentFilter: inventoryProvider.stockStatusFilter,
+                        onSelected: () =>
+                            inventoryProvider.setStockStatusFilter('all'),
+                      ),
+                      const SizedBox(width: 8),
+                      _statusChip(
+                        label: 'Available (> 0)',
+                        filterKey: 'available',
+                        currentFilter: inventoryProvider.stockStatusFilter,
+                        onSelected: () =>
+                            inventoryProvider.setStockStatusFilter('available'),
+                      ),
+                      const SizedBox(width: 8),
+                      _statusChip(
+                        label: 'Low Stock (0 - 5)',
+                        filterKey: 'low',
+                        currentFilter: inventoryProvider.stockStatusFilter,
+                        onSelected: () =>
+                            inventoryProvider.setStockStatusFilter('low'),
+                      ),
+                      const SizedBox(width: 8),
+                      _statusChip(
+                        label: 'Negative Stock (< 0)',
+                        filterKey: 'negative',
+                        currentFilter: inventoryProvider.stockStatusFilter,
+                        badgeColor: AppColors.danger,
+                        onSelected: () =>
+                            inventoryProvider.setStockStatusFilter('negative'),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
-          Text(
-            '${_inventory.length}',
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 24,
-              fontWeight: FontWeight.bold,
+
+          // Inventory Table / List
+          Expanded(
+            child: Builder(
+              builder: (context) {
+                if (inventoryProvider.isLoading) {
+                  return const LoadingIndicator(
+                    message: 'Loading branch inventory...',
+                  );
+                }
+
+                if (inventoryProvider.errorMessage != null) {
+                  return ErrorStateWidget(
+                    message: inventoryProvider.errorMessage!,
+                    onRetry: _loadData,
+                  );
+                }
+
+                if (items.isEmpty) {
+                  return RefreshIndicator(
+                    onRefresh: () async => _loadData(),
+                    child: ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: [
+                        SizedBox(
+                          height: 400,
+                          child: EmptyStateWidget(
+                            icon: Icons.warehouse_outlined,
+                            title: 'No Stock Records Found',
+                            subtitle: inventoryProvider.searchQuery.isNotEmpty
+                                ? 'No inventory items match your search query.'
+                                : 'No stock records for the selected branch filter.',
+                            actionLabel: 'Refresh',
+                            onAction: _loadData,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+
+                return LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isWide = constraints.maxWidth >= 1024;
+
+                    if (!isWide) {
+                      return RefreshIndicator(
+                        onRefresh: () async => _loadData(),
+                        child: ListView.separated(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.all(16),
+                          itemCount: items.length,
+                          separatorBuilder: (_, __) =>
+                              const SizedBox(height: 10),
+                          itemBuilder: (context, index) {
+                            final item = items[index];
+                            final qty = item.availableQuantity;
+                            return Card(
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                                side: const BorderSide(color: AppColors.border),
+                              ),
+                                child: ListTile(
+                                  title: Text(
+                                    item.product?.name ?? 'Product Item',
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${item.product?.productCode ?? '-'} • Branch: ${item.branch?.code ?? '-'}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    _stockBadge(
+                                      qty,
+                                      item.product?.unit ?? 'Nos',
+                                    ),
+                                  ],
+                                ),
+                                trailing: IconButton(
+                                  icon: const Icon(Icons.history, size: 20),
+                                  onPressed: () =>
+                                      _showTransactionHistoryDialog(item),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      );
+                    }
+
+                    // Desktop Table
+                    return RefreshIndicator(
+                      onRefresh: () async => _loadData(),
+                      child: SingleChildScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(20),
+                        child: Card(
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            side: const BorderSide(color: AppColors.border),
+                          ),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: DataTable(
+                              headingRowColor: WidgetStateProperty.all(
+                                const Color(0xFFF8FAFC),
+                              ),
+                              columns: const [
+                                DataColumn(
+                                  label: Text(
+                                    'CODE',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'PRODUCT NAME',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'CATEGORY',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'BRANCH',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'AVAILABLE STOCK',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                  numeric: true,
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'STATUS',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                DataColumn(
+                                  label: Text(
+                                    'AUDIT',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              rows: items.map((item) {
+                                final qty = item.availableQuantity;
+                                final unit = item.product?.unit ?? 'Nos';
+
+                                return DataRow(
+                                  cells: [
+                                    DataCell(
+                                      Text(
+                                        item.product?.productCode ?? '-',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w600,
+                                          color: AppColors.primary,
+                                        ),
+                                      ),
+                                    ),
+                                      DataCell(
+                                        Text(
+                                          item.product?.name ?? 'Product Item',
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    DataCell(
+                                      Text(
+                                        item.product?.stockGroup ?? 'General',
+                                        style: const TextStyle(
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                    DataCell(_branchBadge(item.branch?.code)),
+                                    DataCell(
+                                      // CRITICAL: Accurate stock display preserving negative numbers!
+                                      Text(
+                                        '${Formatters.number(qty)} $unit',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                          color: qty < 0
+                                              ? AppColors.danger
+                                              : (qty <= 5
+                                                    ? const Color(0xFFD97706)
+                                                    : AppColors.success),
+                                        ),
+                                      ),
+                                    ),
+                                    DataCell(_stockStatusLabel(qty)),
+                                    DataCell(
+                                      IconButton(
+                                        icon: const Icon(
+                                          Icons.history,
+                                          size: 18,
+                                          color: AppColors.primary,
+                                        ),
+                                        tooltip: 'View Stock Ledger & Audit',
+                                        onPressed: () =>
+                                            _showTransactionHistoryDialog(item),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _statusChip({
+    required String label,
+    required String filterKey,
+    required String currentFilter,
+    required VoidCallback onSelected,
+    Color? badgeColor,
+  }) {
+    final isSelected = currentFilter == filterKey;
+    return ChoiceChip(
+      label: Text(label),
+      selected: isSelected,
+      selectedColor: badgeColor ?? AppColors.primary,
+      backgroundColor: const Color(0xFFF1F5F9),
+      labelStyle: TextStyle(
+        color: isSelected ? Colors.white : AppColors.textPrimary,
+        fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+        fontSize: 12,
+      ),
+      onSelected: (_) => onSelected(),
+    );
+  }
+
+  Widget _branchBadge(String? code) {
+    Color bg = const Color(0xFFF1F5F9);
+    Color fg = const Color(0xFF475569);
+
+    if (code?.contains('01') == true) {
+      bg = AppColors.dcd01Badge.withValues(alpha: 0.15);
+      fg = AppColors.dcd01Badge;
+    } else if (code?.contains('02') == true) {
+      bg = AppColors.dcd02Badge.withValues(alpha: 0.15);
+      fg = AppColors.dcd02Badge;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        code ?? 'General',
+        style: TextStyle(color: fg, fontSize: 11, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
+  Widget _stockStatusLabel(double qty) {
+    if (qty < 0) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: AppColors.danger.withValues(alpha: 0.1),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: const Text(
+          'Negative Stock',
+          style: TextStyle(
+            color: AppColors.danger,
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
+    } else if (qty == 0) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF1F5F9),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: const Text(
+          'Out of Stock',
+          style: TextStyle(
+            color: Color(0xFF64748B),
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
+    } else if (qty <= 5) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFEF3C7),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: const Text(
+          'Low Stock',
+          style: TextStyle(
+            color: Color(0xFFB45309),
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
+    } else {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: const Color(0xFFDCFCE7),
+          borderRadius: BorderRadius.circular(4),
+        ),
+        child: const Text(
+          'In Stock',
+          style: TextStyle(
+            color: Color(0xFF15803D),
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _stockBadge(double qty, String unit) {
+    Color col = qty < 0
+        ? AppColors.danger
+        : (qty <= 5 ? const Color(0xFFB45309) : AppColors.success);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: col.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        '${Formatters.number(qty)} $unit',
+        style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: col),
       ),
     );
   }

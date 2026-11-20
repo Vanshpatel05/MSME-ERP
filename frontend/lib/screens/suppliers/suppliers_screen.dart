@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../models/supplier_model.dart';
@@ -103,10 +104,22 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                             child: TextFormField(
                               controller: phoneCtrl,
                               decoration: const InputDecoration(
-                                labelText: 'Phone Number',
+                                labelText: 'Phone (10 digits)',
                                 prefixIcon: Icon(Icons.phone_outlined),
                               ),
                               keyboardType: TextInputType.phone,
+                              inputFormatters: [
+                                FilteringTextInputFormatter.digitsOnly,
+                                LengthLimitingTextInputFormatter(10),
+                              ],
+                              validator: (val) {
+                                if (val != null &&
+                                    val.trim().isNotEmpty &&
+                                    val.trim().length != 10) {
+                                  return 'Must be 10 digits';
+                                }
+                                return null;
+                              },
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -272,16 +285,32 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                         onRetry: _loadSuppliers,
                       )
                     : filtered.isEmpty
-                        ? EmptyStateWidget(
-                            title: 'No Suppliers Found',
-                            subtitle: 'Add vendors and manufacturers to track purchase bills.',
-                            actionLabel: 'Add First Supplier',
-                            onAction: _showAddSupplierDialog,
+                        ? RefreshIndicator(
+                            onRefresh: () async => _loadSuppliers(),
+                            child: ListView(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              children: [
+                                SizedBox(
+                                  height: 400,
+                                  child: EmptyStateWidget(
+                                    title: 'No Suppliers Found',
+                                    subtitle:
+                                        'Add vendors and manufacturers to track purchase bills.',
+                                    actionLabel: 'Add First Supplier',
+                                    onAction: _showAddSupplierDialog,
+                                  ),
+                                ),
+                              ],
+                            ),
                           )
-                        : ListView.separated(
-                            padding: const EdgeInsets.all(20),
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, __) => const SizedBox(height: 12),
+                        : RefreshIndicator(
+                            onRefresh: () async => _loadSuppliers(),
+                            child: ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.all(20),
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
                             itemBuilder: (context, index) {
                               final sup = filtered[index];
                               return Container(
@@ -375,12 +404,13 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                                     ),
                                   ],
                                 ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
-          ),
-        ],
-      ),
-    );
-  }
+            ),
+          ],
+        ),
+      );
+    }
 }

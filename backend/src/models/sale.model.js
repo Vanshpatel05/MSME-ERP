@@ -88,6 +88,11 @@ const saleSchema = new mongoose.Schema(
       default: 0,
     },
 
+    roundOff: {
+      type: mongoose.Schema.Types.Decimal128,
+      default: 0,
+    },
+
     totalAmount: {
       type: mongoose.Schema.Types.Decimal128,
       required: true,
@@ -117,6 +122,11 @@ const saleSchema = new mongoose.Schema(
     },
 
     notes: {
+      type: String,
+      trim: true,
+    },
+
+    deliveryAddress: {
       type: String,
       trim: true,
     },

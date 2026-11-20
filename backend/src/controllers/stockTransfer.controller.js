@@ -4,6 +4,7 @@ const StockTransfer = require("../models/stockTransfer.model");
 
 const {
   createStockTransfer,
+  acceptStockTransfer,
 } = require("../services/stockTransfer.service");
 
 // --------------------------------------------------
@@ -127,12 +128,9 @@ const getStockTransfersByBranch = async (
 //
 // Business transaction handled by service:
 // - source stock decreases
-// - destination stock increases
 // - inventory transactions created
-// - transfer record created
-//
-// Transfers are immediate. There is no separate
-// acceptance/status workflow.
+// - transfer record created with status: pending
+// - destination stock increases ONLY on acceptance
 // --------------------------------------------------
 
 const createStockTransferController = async (
@@ -177,7 +175,56 @@ const createStockTransferController = async (
     return res.status(201).json({
       success: true,
       message:
-        "Stock transfer created successfully",
+        "Stock transfer created successfully (pending acceptance)",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// --------------------------------------------------
+// Accept Stock Transfer (Destination Branch)
+// --------------------------------------------------
+//
+// - Only destination branch can accept
+// - Increases destination stock
+// - Sets status to completed
+// --------------------------------------------------
+
+const acceptStockTransferController = async (
+  req,
+  res,
+  next
+) => {
+  try {
+    if (!req.user || !req.user.userId) {
+      return res.status(401).json({
+        success: false,
+        message:
+          "Authenticated user information is missing",
+      });
+    }
+
+    const transferId = req.params.id;
+
+    if (!isValidObjectId(transferId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid stock transfer ID",
+      });
+    }
+
+    const acceptedBy = req.user.userId;
+
+    const result = await acceptStockTransfer({
+      transferId,
+      acceptedBy,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Stock transfer accepted and stock updated",
       data: result,
     });
   } catch (error) {
@@ -194,4 +241,5 @@ module.exports = {
   getStockTransferById,
   getStockTransfersByBranch,
   createStockTransferController,
+  acceptStockTransferController,
 };

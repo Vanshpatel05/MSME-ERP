@@ -16,8 +16,52 @@ const isValidObjectId = (value) => {
 
 const getExpenses = async (req, res, next) => {
   try {
-    const expenses =
-      await expenseService.getExpenses();
+    const { branchId, date, startDate, endDate, category } = req.query;
+    const filter = {};
+
+    if (branchId && isValidObjectId(branchId)) {
+      filter.branchId = branchId;
+    }
+
+    if (category && String(category).trim()) {
+      filter.expenseCategory = new RegExp(String(category).trim(), "i");
+    }
+
+    if (date) {
+      const d = new Date(date);
+      if (!isNaN(d.getTime())) {
+        const start = new Date(d);
+        start.setHours(0, 0, 0, 0);
+        const end = new Date(d);
+        end.setHours(23, 59, 59, 999);
+        filter.expenseDate = { $gte: start, $lte: end };
+      }
+    } else if (startDate || endDate) {
+      filter.expenseDate = {};
+      if (startDate) {
+        const s = new Date(startDate);
+        if (!isNaN(s.getTime())) {
+          s.setHours(0, 0, 0, 0);
+          filter.expenseDate.$gte = s;
+        }
+      }
+      if (endDate) {
+        const e = new Date(endDate);
+        if (!isNaN(e.getTime())) {
+          e.setHours(23, 59, 59, 999);
+          filter.expenseDate.$lte = e;
+        }
+      }
+    }
+
+    const Expense = require("../models/expense.model");
+    const expenses = await Expense.find(filter)
+      .populate("branchId", "name code")
+      .populate("createdBy", "name")
+      .sort({
+        expenseDate: -1,
+        createdAt: -1,
+      });
 
     return res.status(200).json({
       success: true,

@@ -12,7 +12,7 @@ const {
 
 const getDailyBooks = async (req, res) => {
   try {
-    const dailyBooks = await getDailyBooksService();
+    const dailyBooks = await getDailyBooksService(req.query);
 
     res.status(200).json(dailyBooks);
   } catch (error) {

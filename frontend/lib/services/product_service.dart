@@ -1,4 +1,5 @@
-import '../core/network/api_client.dart';
+﻿import '../core/network/api_client.dart';
+import '../core/network/api_exception.dart';
 
 class ProductService {
   final ApiClient _apiClient = ApiClient();
@@ -6,7 +7,7 @@ class ProductService {
   Future<List<Map<String, dynamic>>> getProducts() async {
     final response = await _apiClient.get('/products');
 
-    final data = response['data'];
+    final data = response is List ? response : (response is Map && response.containsKey('data') ? response['data'] : response);
 
     if (data is! List) {
       throw ApiException(
@@ -37,7 +38,7 @@ class ProductService {
       '/products/$productId',
     );
 
-    final data = response['data'];
+    final data = (response is Map && response.containsKey('data')) ? response['data'] : response;
 
     if (data is! Map) {
       throw ApiException(

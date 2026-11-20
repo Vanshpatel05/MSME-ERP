@@ -6,6 +6,7 @@ const {
   getOrdersByCustomer: getOrdersByCustomerService,
   getOrdersByBranch: getOrdersByBranchService,
   createOrder: createOrderService,
+  updateOrderStatus: updateOrderStatusService,
 } = require("../services/order.service");
 
 // --------------------------------------------------
@@ -222,10 +223,93 @@ const createOrderController = async (req, res) => {
   }
 };
 
+// --------------------------------------------------
+// UPDATE ORDER STATUS
+// --------------------------------------------------
+
+const updateOrderStatusController = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, actualDeliveryDate, notes } = req.body;
+
+    const updatedOrder = await updateOrderStatusService(id, {
+      status,
+      actualDeliveryDate,
+      notes,
+    });
+
+    res.status(200).json({
+      message: `Order status updated to ${status}`,
+      order: updatedOrder,
+    });
+  } catch (error) {
+    if (
+      error.message === "Invalid order ID" ||
+      error.message === "Order not found"
+    ) {
+      return res.status(error.message === "Order not found" ? 404 : 400).json({
+        message: error.message,
+      });
+    }
+
+    if (
+      error.message === "Order status is required" ||
+      error.message.startsWith("Invalid order status")
+    ) {
+      return res.status(400).json({
+        message: error.message,
+      });
+    }
+
+    res.status(500).json({
+      message: "Failed to update order status",
+      error: error.message,
+    });
+  }
+};
+
+// --------------------------------------------------
+// MARK ORDER DELIVERED
+// --------------------------------------------------
+
+const markOrderDeliveredController = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { actualDeliveryDate, notes } = req.body || {};
+
+    const updatedOrder = await updateOrderStatusService(id, {
+      status: "delivered",
+      actualDeliveryDate: actualDeliveryDate || new Date(),
+      notes,
+    });
+
+    res.status(200).json({
+      message: "Order marked as delivered successfully",
+      order: updatedOrder,
+    });
+  } catch (error) {
+    if (
+      error.message === "Invalid order ID" ||
+      error.message === "Order not found"
+    ) {
+      return res.status(error.message === "Order not found" ? 404 : 400).json({
+        message: error.message,
+      });
+    }
+
+    res.status(500).json({
+      message: "Failed to mark order as delivered",
+      error: error.message,
+    });
+  }
+};
+
 module.exports = {
   getOrders,
   getOrderById,
   getOrdersByCustomer,
   getOrdersByBranch,
   createOrderController,
+  updateOrderStatusController,
+  markOrderDeliveredController,
 };

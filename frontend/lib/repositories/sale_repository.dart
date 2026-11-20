@@ -62,10 +62,29 @@ class SaleRepository {
     throw ApiException(message: 'Sale not found');
   }
 
-  Future<List<SaleModel>> searchSales(String query) async {
+  Future<List<SaleModel>> searchSales(
+    String query, {
+    DateTime? date,
+    DateTime? startDate,
+    DateTime? endDate,
+  }) async {
+    final queryParams = <String, String>{};
+    if (query.trim().isNotEmpty) {
+      queryParams['q'] = query.trim();
+    }
+    if (date != null) {
+      queryParams['date'] = date.toIso8601String();
+    }
+    if (startDate != null) {
+      queryParams['startDate'] = startDate.toIso8601String();
+    }
+    if (endDate != null) {
+      queryParams['endDate'] = endDate.toIso8601String();
+    }
+
     final response = await _apiClient.get(
       ApiEndpoints.searchSales,
-      queryParams: {'q': query.trim()},
+      queryParams: queryParams.isNotEmpty ? queryParams : null,
     );
 
     List<dynamic> list;
@@ -124,6 +143,49 @@ class SaleRepository {
     }
 
     throw ApiException(message: response?['message']?.toString() ?? 'Failed to create sale');
+  }
+
+  Future<SaleModel> updateSale({
+    required String saleId,
+    required Map<String, dynamic> saleData,
+    required List<Map<String, dynamic>> items,
+    Map<String, dynamic>? paymentData,
+    Map<String, dynamic>? deliveryData,
+  }) async {
+    final payload = <String, dynamic>{
+      'saleData': saleData,
+      'items': items,
+    };
+    if (paymentData != null) payload['paymentData'] = paymentData;
+    if (deliveryData != null) payload['deliveryData'] = deliveryData;
+
+    final response = await _apiClient.put(
+      '${ApiEndpoints.sales}/$saleId',
+      body: payload,
+    );
+
+    if (response is Map<String, dynamic> && response['success'] == true) {
+      final data = response['data'] ?? response;
+      final saleJson = data['sale'] is Map
+          ? data['sale'] as Map<String, dynamic>
+          : data;
+      return SaleModel.fromJson(saleJson);
+    }
+
+    throw ApiException(
+      message: response?['message']?.toString() ?? 'Failed to update sale',
+    );
+  }
+  Future<void> deleteSale(String saleId) async {
+    final response = await _apiClient.delete('${ApiEndpoints.sales}/$saleId');
+
+    if (response is Map<String, dynamic> && response['success'] == true) {
+      return;
+    }
+
+    throw ApiException(
+      message: response?['message']?.toString() ?? 'Failed to delete sale',
+    );
   }
 
   Future<List<SaleModel>> getSalesByCustomer(String customerId) async {

@@ -42,44 +42,118 @@ labourType: labourData.labourType.trim(),
 return labour;
 };
 
+const enrichLabourBalances = async (labours) => {
+  if (!labours || labours.length === 0) return [];
+
+  const labourIds = labours.map((l) => l._id);
+
+  const txAgg = await LabourTransaction.aggregate([
+    {
+      $match: {
+        labourId: { $in: labourIds },
+      },
+    },
+    {
+      $group: {
+        _id: {
+          labourId: "$labourId",
+          type: { $toLower: { $ifNull: ["$transactionType", "earning"] } },
+        },
+        total: { $sum: "$amount" },
+      },
+    },
+  ]);
+
+  const earningsMap = new Map();
+  const withdrawalsMap = new Map();
+
+  for (const row of txAgg) {
+    const lId = row._id.labourId.toString();
+    const rawTotal = row.total;
+    const amt = Number(
+      typeof rawTotal === "object" && rawTotal !== null && typeof rawTotal.toString === "function"
+        ? rawTotal.toString()
+        : (rawTotal || 0)
+    );
+    const t = row._id.type;
+    if (
+      t === "earning" ||
+      t === "credit" ||
+      t === "wage" ||
+      t === "billed"
+    ) {
+      earningsMap.set(lId, (earningsMap.get(lId) || 0) + amt);
+    } else if (
+      t === "withdrawal" ||
+      t === "payout" ||
+      t === "debit" ||
+      t === "cash" ||
+      t === "paid"
+    ) {
+      withdrawalsMap.set(lId, (withdrawalsMap.get(lId) || 0) + amt);
+    }
+  }
+
+  return labours.map((l) => {
+    const lId = l._id.toString();
+    const earned = earningsMap.get(lId) || 0;
+    const withdrawn = withdrawalsMap.get(lId) || 0;
+    const balance = Math.round((earned - withdrawn) * 100) / 100;
+
+    const doc = l.toObject ? l.toObject() : { ...l };
+    doc.totalEarned = earned;
+    doc.totalWithdrawn = withdrawn;
+    doc.currentBalance = balance;
+    return doc;
+  });
+};
+
 const getLabours = async () => {
-return Labour.find().sort({
-name: 1,
-createdAt: -1,
-});
+  const labours = await Labour.find()
+    .populate("branchId", "name code")
+    .sort({
+      name: 1,
+      createdAt: -1,
+    });
+  return await enrichLabourBalances(labours);
 };
 
 const getLabourById = async (labourId) => {
-if (!labourId) {
-throw new Error("Labour ID is required");
-}
+  if (!labourId) {
+    throw new Error("Labour ID is required");
+  }
 
-const labour = await Labour.findById(labourId);
+  const labour = await Labour.findById(labourId)
+    .populate("branchId", "name code");
 
-if (!labour) {
-throw new Error("Labour not found");
-}
+  if (!labour) {
+    throw new Error("Labour not found");
+  }
 
-return labour;
+  const enriched = await enrichLabourBalances([labour]);
+  return enriched[0];
 };
 
 const getLaboursByBranch = async (branchId) => {
-if (!branchId) {
-throw new Error("Branch ID is required");
-}
+  if (!branchId) {
+    throw new Error("Branch ID is required");
+  }
 
-const branch = await Branch.findById(branchId);
+  const branch = await Branch.findById(branchId);
 
-if (!branch) {
-throw new Error("Branch not found");
-}
+  if (!branch) {
+    throw new Error("Branch not found");
+  }
 
-return Labour.find({
-branchId,
-}).sort({
-name: 1,
-createdAt: -1,
-});
+  const labours = await Labour.find({
+    branchId,
+  })
+    .populate("branchId", "name code")
+    .sort({
+      name: 1,
+      createdAt: -1,
+    });
+  return await enrichLabourBalances(labours);
 };
 
 const updateLabour = async (labourId, labourData) => {

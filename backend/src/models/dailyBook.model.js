@@ -25,6 +25,12 @@ const dailyBookSchema = new mongoose.Schema(
       default: 0,
     },
 
+    upiSales: {
+      type: mongoose.Schema.Types.Decimal128,
+      required: true,
+      default: 0,
+    },
+
     creditSales: {
       type: mongoose.Schema.Types.Decimal128,
       required: true,

@@ -6,11 +6,13 @@ const {
   getPaymentsByCustomerController,
   getPaymentsBySaleController,
   receivePaymentController,
+  createPaymentController,
 } = require("../controllers/payment.controller");
 
 const router = express.Router();
 
 router.get("/", getPayments);
+router.post("/", createPaymentController);
 
 router.get(
   "/customer/:customerId",

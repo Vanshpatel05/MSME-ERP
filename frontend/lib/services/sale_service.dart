@@ -1,4 +1,5 @@
-import '../core/network/api_client.dart';
+﻿import '../core/network/api_client.dart';
+import '../core/network/api_exception.dart';
 
 class SaleService {
   final ApiClient _apiClient = ApiClient();
@@ -10,7 +11,11 @@ class SaleService {
   Future<List<Map<String, dynamic>>> getSales() async {
     final response = await _apiClient.get('/sales');
 
-    final data = response['data'];
+    final data = response is List
+        ? response
+        : (response is Map && response.containsKey('data')
+              ? response['data']
+              : response);
 
     if (data is! List) {
       throw ApiException(
@@ -21,9 +26,7 @@ class SaleService {
 
     return data
         .whereType<Map>()
-        .map(
-          (sale) => Map<String, dynamic>.from(sale),
-        )
+        .map((sale) => Map<String, dynamic>.from(sale))
         .toList();
   }
 
@@ -31,21 +34,16 @@ class SaleService {
   // Get sale by ID
   // --------------------------------------------------
 
-  Future<Map<String, dynamic>> getSaleById(
-    String saleId,
-  ) async {
+  Future<Map<String, dynamic>> getSaleById(String saleId) async {
     if (saleId.trim().isEmpty) {
-      throw ApiException(
-        statusCode: 400,
-        message: 'Sale ID is required.',
-      );
+      throw ApiException(statusCode: 400, message: 'Sale ID is required.');
     }
 
-    final response = await _apiClient.get(
-      '/sales/$saleId',
-    );
+    final response = await _apiClient.get('/sales/$saleId');
 
-    final data = response['data'];
+    final data = (response is Map && response.containsKey('data'))
+        ? response['data']
+        : response;
 
     if (data is! Map) {
       throw ApiException(
@@ -65,17 +63,16 @@ class SaleService {
     String customerId,
   ) async {
     if (customerId.trim().isEmpty) {
-      throw ApiException(
-        statusCode: 400,
-        message: 'Customer ID is required.',
-      );
+      throw ApiException(statusCode: 400, message: 'Customer ID is required.');
     }
 
-    final response = await _apiClient.get(
-      '/sales/customer/$customerId',
-    );
+    final response = await _apiClient.get('/sales/customer/$customerId');
 
-    final data = response['data'];
+    final data = response is List
+        ? response
+        : (response is Map && response.containsKey('data')
+              ? response['data']
+              : response);
 
     if (data is! List) {
       throw ApiException(
@@ -86,9 +83,7 @@ class SaleService {
 
     return data
         .whereType<Map>()
-        .map(
-          (sale) => Map<String, dynamic>.from(sale),
-        )
+        .map((sale) => Map<String, dynamic>.from(sale))
         .toList();
   }
 
@@ -96,21 +91,18 @@ class SaleService {
   // Get sales by selling branch
   // --------------------------------------------------
 
-  Future<List<Map<String, dynamic>>> getSalesByBranch(
-    String branchId,
-  ) async {
+  Future<List<Map<String, dynamic>>> getSalesByBranch(String branchId) async {
     if (branchId.trim().isEmpty) {
-      throw ApiException(
-        statusCode: 400,
-        message: 'Branch ID is required.',
-      );
+      throw ApiException(statusCode: 400, message: 'Branch ID is required.');
     }
 
-    final response = await _apiClient.get(
-      '/sales/branch/$branchId',
-    );
+    final response = await _apiClient.get('/sales/branch/$branchId');
 
-    final data = response['data'];
+    final data = response is List
+        ? response
+        : (response is Map && response.containsKey('data')
+              ? response['data']
+              : response);
 
     if (data is! List) {
       throw ApiException(
@@ -121,9 +113,7 @@ class SaleService {
 
     return data
         .whereType<Map>()
-        .map(
-          (sale) => Map<String, dynamic>.from(sale),
-        )
+        .map((sale) => Map<String, dynamic>.from(sale))
         .toList();
   }
 
@@ -131,25 +121,20 @@ class SaleService {
   // Search sales
   // --------------------------------------------------
 
-  Future<List<Map<String, dynamic>>> searchSales(
-    String query,
-  ) async {
+  Future<List<Map<String, dynamic>>> searchSales(String query) async {
     if (query.trim().isEmpty) {
-      throw ApiException(
-        statusCode: 400,
-        message: 'Search query is required.',
-      );
+      throw ApiException(statusCode: 400, message: 'Search query is required.');
     }
 
-    final encodedQuery = Uri.encodeQueryComponent(
-      query.trim(),
-    );
+    final encodedQuery = Uri.encodeQueryComponent(query.trim());
 
-    final response = await _apiClient.get(
-      '/sales/search?q=$encodedQuery',
-    );
+    final response = await _apiClient.get('/sales/search?q=$encodedQuery');
 
-    final data = response['data'];
+    final data = response is List
+        ? response
+        : (response is Map && response.containsKey('data')
+              ? response['data']
+              : response);
 
     if (data is! List) {
       throw ApiException(
@@ -160,9 +145,7 @@ class SaleService {
 
     return data
         .whereType<Map>()
-        .map(
-          (sale) => Map<String, dynamic>.from(sale),
-        )
+        .map((sale) => Map<String, dynamic>.from(sale))
         .toList();
   }
 
@@ -174,12 +157,10 @@ class SaleService {
     required Map<String, dynamic> saleData,
     required List<Map<String, dynamic>> items,
     Map<String, dynamic>? paymentData,
+    Map<String, dynamic>? deliveryData,
   }) async {
     if (saleData.isEmpty) {
-      throw ApiException(
-        statusCode: 400,
-        message: 'Sale data is required.',
-      );
+      throw ApiException(statusCode: 400, message: 'Sale data is required.');
     }
 
     if (items.isEmpty) {
@@ -195,10 +176,13 @@ class SaleService {
         'saleData': saleData,
         'items': items,
         'paymentData': paymentData,
+        'deliveryData': deliveryData,
       },
     );
 
-    final data = response['data'];
+    final data = (response is Map && response.containsKey('data'))
+        ? response['data']
+        : response;
 
     if (data is! Map) {
       throw ApiException(

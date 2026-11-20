@@ -78,7 +78,8 @@ const createCustomer = async (req, res) => {
     if (
       error.name === "ValidationError" ||
       error.code === 11000 ||
-      error.message.includes("required")
+      error.message.includes("required") ||
+      error.message.includes("already exists")
     ) {
       return res.status(400).json({
         message:
@@ -129,7 +130,8 @@ const updateCustomer = async (req, res) => {
       error.name === "ValidationError" ||
       error.code === 11000 ||
       error.message.includes("required") ||
-      error.message.includes("empty")
+      error.message.includes("empty") ||
+      error.message.includes("already exists")
     ) {
       return res.status(400).json({
         message:

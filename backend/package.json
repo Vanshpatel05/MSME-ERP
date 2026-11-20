@@ -1,7 +1,7 @@
 {
   "name": "backend",
   "version": "1.0.0",
-  "description": "",
+  "description": "MSME ERP 2 - Backend REST API service for Dipika Cement Depo",
   "main": "index.js",
   "scripts": {
     "start": "node src/server.js",

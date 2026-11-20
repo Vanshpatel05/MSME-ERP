@@ -145,30 +145,30 @@ const increaseStock = async ({
   });
 
   const transaction = {
-    productId,
-    branchId,
+    productId: new mongoose.Types.ObjectId(String(productId)),
+    branchId: new mongoose.Types.ObjectId(String(branchId)),
     transactionType: "stock_in",
     quantity: toDecimal128(quantity),
     previousQuantity: toDecimal128(previousQuantity),
     newQuantity: toDecimal128(newQuantity),
-    createdBy,
+    createdBy: new mongoose.Types.ObjectId(String(createdBy)),
   };
 
   if (referenceType) {
-    transaction.referenceType = referenceType;
+    transaction.referenceType = String(referenceType).trim();
   }
 
   if (referenceId) {
-    transaction.referenceId = referenceId;
+    transaction.referenceId = new mongoose.Types.ObjectId(String(referenceId));
   }
 
   if (description) {
-    transaction.description = description;
+    transaction.description = String(description).trim();
   }
 
   await InventoryTransaction.create(
     [transaction],
-    { session }
+    { session, ordered: true }
   );
 
   return inventory;
@@ -247,30 +247,30 @@ const decreaseStock = async ({
   });
 
   const transaction = {
-    productId,
-    branchId,
+    productId: new mongoose.Types.ObjectId(String(productId)),
+    branchId: new mongoose.Types.ObjectId(String(branchId)),
     transactionType: "stock_out",
     quantity: toDecimal128(quantity),
     previousQuantity: toDecimal128(previousQuantity),
     newQuantity: toDecimal128(newQuantity),
-    createdBy,
+    createdBy: new mongoose.Types.ObjectId(String(createdBy)),
   };
 
   if (referenceType) {
-    transaction.referenceType = referenceType;
+    transaction.referenceType = String(referenceType).trim();
   }
 
   if (referenceId) {
-    transaction.referenceId = referenceId;
+    transaction.referenceId = new mongoose.Types.ObjectId(String(referenceId));
   }
 
   if (description) {
-    transaction.description = description;
+    transaction.description = String(description).trim();
   }
 
   await InventoryTransaction.create(
     [transaction],
-    { session }
+    { session, ordered: true }
   );
 
   return inventory;

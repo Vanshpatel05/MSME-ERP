@@ -7,7 +7,10 @@ const {
   getSalesByBranch,
   searchSales,
   createSaleController,
+  deleteSaleController,
+  updateSaleController,
 } = require("../controllers/sale.controller");
+const authenticateToken = require("../middleware/auth.middleware");
 
 const router = express.Router();
 
@@ -28,5 +31,7 @@ router.get(
 router.get("/:id", getSaleById);
 
 router.post("/", createSaleController);
+router.put("/:id", authenticateToken, updateSaleController);
+router.delete("/:id", authenticateToken, deleteSaleController);
 
 module.exports = router;

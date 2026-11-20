@@ -2,10 +2,16 @@ const mongoose = require("mongoose");
 
 const DailyBook = require("../models/dailyBook.model");
 const Branch = require("../models/branch.model");
+const Sale = require("../models/sale.model");
+const Payment = require("../models/payment.model");
+const Expense = require("../models/expense.model");
+const SalesReturn = require("../models/salesReturn.model");
+const LabourTransaction = require("../models/labourTransaction.model");
 
 const DAILY_BOOK_FIELDS = [
   "openingBalance",
   "cashSales",
+  "upiSales",
   "creditSales",
   "cashReceived",
   "upiReceived",
@@ -27,6 +33,7 @@ const DAILY_BOOK_FIELDS = [
 const NUMERIC_FIELDS = [
   "openingBalance",
   "cashSales",
+  "upiSales",
   "creditSales",
   "cashReceived",
   "upiReceived",
@@ -86,31 +93,19 @@ function calculateClosingBalance(book) {
 
   const totalExpenses = decimalToNumber(book.totalExpenses);
 
-  const labourWithdrawals = decimalToNumber(book.labourWithdrawals);
-
   /*
    * IMPORTANT:
    *
-   * cashSales are NOT added here.
-   *
-   * A cash sale can already create a payment/collection.
-   * Adding both would double-count the same money.
-   *
-   * Therefore closing balance is based on:
-   *
-   * Opening Balance
-   * + Actual Collections
-   * - Actual Refunds
-   * - Expenses
-   * - Labour Withdrawals
+   * Labour withdrawals automatically create an Expense record
+   * ("Labour Wages Payout"), so they are already accounted for in totalExpenses.
+   * Subtracting labourWithdrawals separately would double-count labour payouts.
    */
 
   const closing =
     openingBalance +
     totalCollections -
     totalRefunds -
-    totalExpenses -
-    labourWithdrawals;
+    totalExpenses;
 
   return mongoose.Types.Decimal128.fromString(closing.toFixed(2));
 }
@@ -213,6 +208,7 @@ async function getOrCreateDailyBook(
     openingBalance: calculatedOpeningBalance,
 
     cashSales: toDecimal(0),
+    upiSales: toDecimal(0),
     creditSales: toDecimal(0),
 
     cashReceived: toDecimal(0),
@@ -315,10 +311,152 @@ async function incrementDailyBook(
   return book;
 }
 
+async function syncDailyBookForDate(branchId, bookDate, session = null) {
+  await verifyBranch(branchId, session);
+
+  const start = startOfDay(bookDate);
+  const end = endOfDay(bookDate);
+
+  const book = await getOrCreateDailyBook(branchId, bookDate, null, session);
+
+  // 1. Authoritative Sales breakdown
+  let salesQuery = Sale.find({
+    sellingBranchId: branchId,
+    saleDate: { $gte: start, $lte: end },
+  });
+  if (session) salesQuery = salesQuery.session(session);
+  const sales = await salesQuery;
+
+  let totalSales = 0;
+  let cashSales = 0;
+  let upiSales = 0;
+  let creditSales = 0;
+
+  for (const s of sales) {
+    const amt = decimalToNumber(s.totalAmount);
+    totalSales += amt;
+    const pType = (s.paymentType || "").toLowerCase();
+    if (pType === "cash") {
+      cashSales += amt;
+    } else if (pType === "upi") {
+      upiSales += amt;
+    } else if (pType === "credit" || pType === "cod") {
+      creditSales += amt;
+    } else {
+      cashSales += amt;
+    }
+  }
+
+  // 2. Authoritative Payments breakdown
+  let paymentsQuery = Payment.find({
+    branchId: branchId,
+    paymentDate: { $gte: start, $lte: end },
+  });
+  if (session) paymentsQuery = paymentsQuery.session(session);
+  const payments = await paymentsQuery;
+
+  let totalCollections = 0;
+  let cashReceived = 0;
+  let upiReceived = 0;
+  let bankReceived = 0;
+  let otherReceived = 0;
+
+  for (const p of payments) {
+    const amt = decimalToNumber(p.amount);
+    totalCollections += amt;
+    const pMode = (p.paymentMode || "").toLowerCase();
+    if (pMode === "cash") cashReceived += amt;
+    else if (pMode === "upi") upiReceived += amt;
+    else if (pMode === "bank") bankReceived += amt;
+    else otherReceived += amt;
+  }
+
+  // 3. Authoritative Expenses
+  let expensesQuery = Expense.find({
+    branchId: branchId,
+    expenseDate: { $gte: start, $lte: end },
+  });
+  if (session) expensesQuery = expensesQuery.session(session);
+  const expenses = await expensesQuery;
+
+  let totalExpenses = 0;
+  for (const e of expenses) {
+    totalExpenses += decimalToNumber(e.amount);
+  }
+
+  // 4. Authoritative Sales Returns & Refunds
+  let returnsQuery = SalesReturn.find({
+    branchId: branchId,
+    returnDate: { $gte: start, $lte: end },
+  });
+  if (session) returnsQuery = returnsQuery.session(session);
+  const returns = await returnsQuery;
+
+  let totalSalesReturns = 0;
+  let totalRefunds = 0;
+  let cashRefunded = 0;
+  let upiRefunded = 0;
+  let bankRefunded = 0;
+  let otherRefunded = 0;
+
+  for (const r of returns) {
+    totalSalesReturns += decimalToNumber(r.totalReturnAmount);
+    const refAmt = decimalToNumber(r.refundAmount);
+    if (refAmt > 0 && r.refundType === "actual_refund") {
+      totalRefunds += refAmt;
+      const refMode = (r.refundMode || "").toLowerCase();
+      if (refMode === "cash") cashRefunded += refAmt;
+      else if (refMode === "upi") upiRefunded += refAmt;
+      else if (refMode === "bank") bankRefunded += refAmt;
+      else otherRefunded += refAmt;
+    }
+  }
+
+  // 5. Authoritative Labour Withdrawals
+  let labourQuery = LabourTransaction.find({
+    branchId: branchId,
+    transactionDate: { $gte: start, $lte: end },
+    transactionType: "withdrawal",
+  });
+  if (session) labourQuery = labourQuery.session(session);
+  const labourTxns = await labourQuery;
+
+  let labourWithdrawals = 0;
+  for (const l of labourTxns) {
+    labourWithdrawals += decimalToNumber(l.amount);
+  }
+
+  // Apply to book
+  book.totalSales = toDecimal(totalSales.toFixed(2));
+  book.cashSales = toDecimal(cashSales.toFixed(2));
+  book.upiSales = toDecimal(upiSales.toFixed(2));
+  book.creditSales = toDecimal(creditSales.toFixed(2));
+
+  book.totalCollections = toDecimal(totalCollections.toFixed(2));
+  book.cashReceived = toDecimal(cashReceived.toFixed(2));
+  book.upiReceived = toDecimal(upiReceived.toFixed(2));
+  book.bankReceived = toDecimal(bankReceived.toFixed(2));
+  book.otherReceived = toDecimal(otherReceived.toFixed(2));
+
+  book.totalExpenses = toDecimal(totalExpenses.toFixed(2));
+  book.totalSalesReturns = toDecimal(totalSalesReturns.toFixed(2));
+  book.totalRefunds = toDecimal(totalRefunds.toFixed(2));
+  book.cashRefunded = toDecimal(cashRefunded.toFixed(2));
+  book.upiRefunded = toDecimal(upiRefunded.toFixed(2));
+  book.bankRefunded = toDecimal(bankRefunded.toFixed(2));
+  book.otherRefunded = toDecimal(otherRefunded.toFixed(2));
+  book.labourWithdrawals = toDecimal(labourWithdrawals.toFixed(2));
+
+  book.closingBalance = calculateClosingBalance(book);
+
+  await book.save({ session });
+  return book;
+}
+
 async function getDailyBooks(filters = {}) {
   const query = {};
 
-  if (filters.branchId) {
+  if (filters.branchId && filters.branchId !== "all") {
     query.branchId = filters.branchId;
   }
 
@@ -329,9 +467,21 @@ async function getDailyBooks(filters = {}) {
     };
   }
 
-  return DailyBook.find(query).sort({
+  const books = await DailyBook.find(query).sort({
     bookDate: -1,
   });
+
+  for (const book of books) {
+    try {
+      await syncDailyBookForDate(book.branchId, book.bookDate);
+    } catch (_) {}
+  }
+
+  return DailyBook.find(query)
+    .populate("branchId", "name code")
+    .sort({
+      bookDate: -1,
+    });
 }
 
 async function getDailyBookById(id) {
@@ -345,23 +495,23 @@ async function getDailyBookById(id) {
     throw new Error("Daily Book not found");
   }
 
-  return book;
+  try {
+    await syncDailyBookForDate(book.branchId, book.bookDate);
+  } catch (_) {}
+
+  return DailyBook.findById(id).populate("branchId", "name code");
 }
 
 async function getDailyBooksByBranch(branchId) {
   await verifyBranch(branchId);
-
-  return DailyBook.find({
-    branchId,
-  }).sort({
-    bookDate: -1,
-  });
+  return getDailyBooks({ branchId });
 }
 
 module.exports = {
   getOrCreateDailyBook,
   updateDailyBook,
   incrementDailyBook,
+  syncDailyBookForDate,
   getDailyBooks,
   getDailyBookById,
   getDailyBooksByBranch,

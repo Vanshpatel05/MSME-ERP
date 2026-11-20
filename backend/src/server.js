@@ -175,10 +175,7 @@ app.use((error, req, res, next) => {
 
   return res.status(statusCode).json({
     success: false,
-    message:
-      statusCode === 500
-        ? "Internal server error"
-        : error.message || "Request failed",
+    message: error.message || (statusCode === 500 ? "Internal server error" : "Request failed"),
   });
 });
 

@@ -1,115 +1,92 @@
-const Labour = require("../models/labour.model");
+const labourService = require("../services/labour.service");
 
 // Get all labour
-const getLabours = async (req, res) => {
+const getLabours = async (req, res, next) => {
   try {
-    const labours = await Labour.find();
+    const labours = await labourService.getLabours();
 
-    res.status(200).json(labours);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch labour",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: labours,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
 // Get one labour
-const getLabourById = async (req, res) => {
+const getLabourById = async (req, res, next) => {
   try {
-    const labour = await Labour.findById(req.params.id);
+    const labour = await labourService.getLabourById(req.params.id);
 
-    if (!labour) {
-      return res.status(404).json({
-        message: "Labour not found",
-      });
-    }
-
-    res.status(200).json(labour);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch labour",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: labour,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
 // Get labour belonging to a branch
-const getLabourByBranch = async (req, res) => {
+const getLabourByBranch = async (req, res, next) => {
   try {
-    const labours = await Labour.find({
-      branchId: req.params.branchId,
-    });
+    const labours = await labourService.getLaboursByBranch(
+      req.params.branchId
+    );
 
-    res.status(200).json(labours);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to fetch branch labour",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: labours,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
 // Create labour
-const createLabour = async (req, res) => {
+const createLabour = async (req, res, next) => {
   try {
-    const labour = await Labour.create(req.body);
+    const labour = await labourService.createLabour(req.body);
 
-    res.status(201).json(labour);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to create labour",
-      error: error.message,
+    return res.status(201).json({
+      success: true,
+      data: labour,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
 // Update labour
-const updateLabour = async (req, res) => {
+const updateLabour = async (req, res, next) => {
   try {
-    const labour = await Labour.findByIdAndUpdate(
+    const labour = await labourService.updateLabour(
       req.params.id,
-      req.body,
-      {
-        new: true,
-        runValidators: true,
-      }
+      req.body
     );
 
-    if (!labour) {
-      return res.status(404).json({
-        message: "Labour not found",
-      });
-    }
-
-    res.status(200).json(labour);
-  } catch (error) {
-    res.status(500).json({
-      message: "Failed to update labour",
-      error: error.message,
+    return res.status(200).json({
+      success: true,
+      data: labour,
     });
+  } catch (error) {
+    next(error);
   }
 };
 
 // Delete labour
-const deleteLabour = async (req, res) => {
+const deleteLabour = async (req, res, next) => {
   try {
-    const labour = await Labour.findByIdAndDelete(req.params.id);
+    const result = await labourService.deleteLabour(req.params.id);
 
-    if (!labour) {
-      return res.status(404).json({
-        message: "Labour not found",
-      });
-    }
-
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
       message: "Labour deleted successfully",
+      data: result,
     });
   } catch (error) {
-    res.status(500).json({
-      message: "Failed to delete labour",
-      error: error.message,
-    });
+    next(error);
   }
 };
 

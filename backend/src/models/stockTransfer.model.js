@@ -24,6 +24,23 @@ const stockTransferSchema = new mongoose.Schema(
       required: true,
       ref: "User",
     },
+
+    status: {
+      type: String,
+      required: true,
+      enum: ["pending", "completed", "cancelled"],
+      default: "pending",
+      trim: true,
+    },
+
+    acceptedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+    },
+
+    acceptedAt: {
+      type: Date,
+    },
   },
   {
     timestamps: true,

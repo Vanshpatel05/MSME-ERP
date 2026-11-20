@@ -213,8 +213,8 @@ const createLedgerEntry = async ({
     transactionDate: parsedDate,
     transactionType,
     referenceId,
-    debit: debitAmount,
-    credit: creditAmount,
+    debit: mongoose.Types.Decimal128.fromString(debitAmount.toString()),
+    credit: mongoose.Types.Decimal128.fromString(creditAmount.toString()),
     createdBy,
   };
 
@@ -224,7 +224,7 @@ const createLedgerEntry = async ({
     const created =
       await CustomerLedger.create(
         [ledgerDocument],
-        { session }
+        { session, ordered: true }
       );
 
     ledgerEntry = created[0];

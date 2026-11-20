@@ -39,7 +39,11 @@ const createSalesReturn = async (req, res, next) => {
       data: salesReturn,
     });
   } catch (error) {
-    next(error);
+    console.error("Create sales return error:", error);
+    return res.status(error.statusCode || 400).json({
+      success: false,
+      message: error.message || "Failed to process sales return",
+    });
   }
 };
 

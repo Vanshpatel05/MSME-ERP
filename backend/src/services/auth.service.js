@@ -8,7 +8,7 @@ if (!JWT_SECRET) {
   throw new Error("JWT_SECRET is not configured in environment variables.");
 }
 
-const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "1d";
+const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "30d";
 
 async function loginUser({ login, password }) {
   if (!login || !password) {
